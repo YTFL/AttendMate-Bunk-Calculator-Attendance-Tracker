@@ -170,7 +170,7 @@ AttendMate gives you a clear picture of where you stand in every subject — how
 Download the latest APK from the [Releases](../../releases) section.
 
 ### Installation
-1. Download **AttendMate-v2.0.0.apk**
+1. Download **AttendMate-v2.x.x.apk**
 2. Enable **Install from Unknown Sources** in Android settings if prompted
 3. Open the APK and install
 4. Grant notification and location permissions for the best experience
@@ -215,8 +215,7 @@ Thank you to everyone who tested early builds, reported bugs, gave feedback, and
 
 ## 📝 Version Information
 
-**Current Version:** 2.0.0  
-**Release Date:** July 22, 2026  
+**Current Version:** 2.x   
 **Minimum Android Version:** Android 7.0 (API 24)
 
 See [CHANGELOG.md](CHANGELOG.md) for full version history.
