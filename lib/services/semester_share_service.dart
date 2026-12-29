@@ -52,7 +52,26 @@ class SemesterShareService {
         final group = s.electiveGroupName?.trim().isNotEmpty == true
             ? s.electiveGroupName!.trim()
             : 'Elective';
-        electivesMap.putIfAbsent(group, () => []).add(jsonMap);
+        final groupList = electivesMap.putIfAbsent(group, () => []);
+        if (s.electiveOptions != null && s.electiveOptions!.isNotEmpty) {
+          for (final opt in s.electiveOptions!) {
+            if (!groupList.any((e) => (e['name'] as String).toLowerCase() == opt.name.toLowerCase())) {
+              final optMap = Map<String, dynamic>.from(jsonMap);
+              optMap['name'] = opt.name;
+              optMap['acronym'] = opt.acronym;
+              optMap['color'] = opt.color.toARGB32();
+              optMap['room'] = opt.room;
+              optMap['block'] = opt.block;
+              optMap['locationId'] = opt.locationId;
+              optMap.remove('electiveOptions');
+              groupList.add(optMap);
+            }
+          }
+        } else {
+          if (!groupList.any((e) => (e['name'] as String).toLowerCase() == s.name.toLowerCase())) {
+            groupList.add(jsonMap);
+          }
+        }
       } else {
         sanitizedSubjects.add(jsonMap);
       }

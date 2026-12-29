@@ -57,6 +57,15 @@ class _ElectiveSelectionDialogState extends State<ElectiveSelectionDialog> {
         chosen.add(match.copyWith(
           isElective: true,
           electiveGroupName: () => slot.name,
+          electiveOptions: () => slot.subjects.map((s) => ElectiveOption(
+            id: s.id,
+            name: s.name,
+            acronym: s.acronym,
+            color: s.color,
+            locationId: s.locationId,
+            room: s.room,
+            block: s.block,
+          )).toList(),
         ));
       }
     }

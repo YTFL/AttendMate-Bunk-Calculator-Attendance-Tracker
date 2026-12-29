@@ -28,7 +28,7 @@ class DatabaseService {
 
       _database = await openDatabase(
         path,
-        version: 11,
+        version: 12,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -67,7 +67,8 @@ class DatabaseService {
           room TEXT,
           block TEXT,
           isElective INTEGER DEFAULT 0,
-          electiveGroupName TEXT
+          electiveGroupName TEXT,
+          electiveOptions TEXT
         )
       ''');
 
@@ -291,6 +292,13 @@ class DatabaseService {
           ''');
         }
       }
+      if (oldVersion < 12) {
+        final cols = await db.rawQuery('PRAGMA table_info(subjects)');
+        final existing = cols.map((c) => c['name'] as String).toSet();
+        if (!existing.contains('electiveOptions')) {
+          await db.execute('ALTER TABLE subjects ADD COLUMN electiveOptions TEXT');
+        }
+      }
     } catch (e) {
       debugPrint('DatabaseService onUpgrade error: $e');
       rethrow;
@@ -337,6 +345,9 @@ class DatabaseService {
           'block': subject.block,
           'isElective': subject.isElective ? 1 : 0,
           'electiveGroupName': subject.electiveGroupName,
+          'electiveOptions': subject.electiveOptions != null && subject.electiveOptions!.isNotEmpty
+              ? jsonEncode(subject.electiveOptions!.map((e) => e.toJson()).toList())
+              : null,
         });
       }
 
@@ -370,6 +381,12 @@ class DatabaseService {
           block: map['block'] as String?,
           isElective: (map['isElective'] as int? ?? 0) == 1,
           electiveGroupName: map['electiveGroupName'] as String?,
+          electiveOptions: map['electiveOptions'] != null &&
+                  (map['electiveOptions'] as String).isNotEmpty
+              ? (jsonDecode(map['electiveOptions'] as String) as List)
+                  .map((e) => ElectiveOption.fromJson(e as Map<String, dynamic>))
+                  .toList()
+              : null,
         );
       }).toList();
       return subjects;

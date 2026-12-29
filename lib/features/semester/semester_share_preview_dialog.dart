@@ -52,6 +52,15 @@ class _SemesterSharePreviewDialogState extends State<SemesterSharePreviewDialog>
         _selectedElectiveSubjects.add(slot.subjects.first.copyWith(
           isElective: true,
           electiveGroupName: () => slot.name,
+          electiveOptions: () => slot.subjects.map((s) => ElectiveOption(
+            id: s.id,
+            name: s.name,
+            acronym: s.acronym,
+            color: s.color,
+            locationId: s.locationId,
+            room: s.room,
+            block: s.block,
+          )).toList(),
         ));
       }
     }

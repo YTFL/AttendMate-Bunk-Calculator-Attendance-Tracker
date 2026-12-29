@@ -10,6 +10,7 @@ import '../../utils/string_extension.dart';
 import '../../widgets/app_time_picker.dart';
 import '../settings/time_format_provider.dart';
 import 'class_color_palettes.dart';
+import 'elective_option_draft.dart';
 import 'subject_model.dart';
 import 'subject_provider.dart';
 import '../../services/database_service.dart';
@@ -41,6 +42,8 @@ class _AddSubjectScreenState extends State<AddSubjectScreen> {
   bool _isSpecialClass = false;
   bool _isElective = false;
   final _electiveGroupController = TextEditingController(text: 'Elective 1');
+  final List<ElectiveOptionDraft> _electiveOptions = [];
+  int _selectedElectiveOptionIndex = 0;
   final Set<DateTime> _specialClassDates = <DateTime>{};
   int _targetAttendance = 75;
   final List<TimeSlot> _schedule = [];
@@ -91,6 +94,9 @@ class _AddSubjectScreenState extends State<AddSubjectScreen> {
       final tutorialController = Provider.of<TutorialController>(context, listen: false);
       tutorialController.removeListener(_onTutorialStepChanged);
     } catch (_) {}
+    for (final opt in _electiveOptions) {
+      opt.dispose();
+    }
     _nameController.dispose();
     _acronymController.dispose();
     _electiveGroupController.dispose();
@@ -877,11 +883,244 @@ class _AddSubjectScreenState extends State<AddSubjectScreen> {
     });
   }
 
+  // ── Elective options management ──────────────────────────────────────────
+
+  void _toggleElective(bool val) {
+    setState(() {
+      _isElective = val;
+      if (_isElective) {
+        if (_electiveOptions.isEmpty) {
+          final currentTypedName = _nameController.text.trim();
+          final currentTypedAcronym = _acronymController.text.trim();
+
+          final usedColors = _getUsedWeeklyColorValues();
+          Color color1 = _selectedColor;
+          Color color2 = weeklyClassColors.firstWhere(
+            (c) => !usedColors.contains(c.toARGB32()) && c.toARGB32() != color1.toARGB32(),
+            orElse: () => weeklyClassColors[(weeklyClassColors.indexOf(color1) + 1) % weeklyClassColors.length],
+          );
+
+          _electiveOptions.add(ElectiveOptionDraft(
+            initialName: currentTypedName,
+            initialAcronym: currentTypedAcronym,
+            initialRoom: _selectedLocation?.name ?? '',
+            initialBlock: _selectedLocation?.block ?? '',
+            color: color1,
+            selectedLocation: _selectedLocation,
+          ));
+
+          _electiveOptions.add(ElectiveOptionDraft(
+            color: color2,
+            initialRoom: _selectedLocation?.name ?? '',
+            initialBlock: _selectedLocation?.block ?? '',
+          ));
+
+          _selectedElectiveOptionIndex = 0;
+        }
+
+        if (_electiveGroupController.text.trim().isNotEmpty) {
+          _nameController.text = _electiveGroupController.text.trim();
+        } else {
+          _nameController.text = 'Elective 1';
+        }
+      } else {
+        _electiveGroupController.text = _nameController.text.trim();
+        if (_electiveOptions.isNotEmpty) {
+          final chosen = _electiveOptions[_selectedElectiveOptionIndex.clamp(0, _electiveOptions.length - 1)];
+          _nameController.text = chosen.nameController.text;
+          _acronymController.text = chosen.acronymController.text;
+          _selectedColor = chosen.color;
+        }
+      }
+    });
+  }
+
+  void _addElectiveOption() {
+    final usedColors = _getUsedWeeklyColorValues();
+    final optionColors = _electiveOptions.map((e) => e.color.toARGB32()).toSet();
+
+    Color nextColor = weeklyClassColors.firstWhere(
+      (c) => !usedColors.contains(c.toARGB32()) && !optionColors.contains(c.toARGB32()),
+      orElse: () => weeklyClassColors[(_electiveOptions.length * 2) % weeklyClassColors.length],
+    );
+
+    setState(() {
+      _electiveOptions.add(ElectiveOptionDraft(
+        color: nextColor,
+        initialRoom: _selectedLocation?.name ?? '',
+        initialBlock: _selectedLocation?.block ?? '',
+      ));
+    });
+  }
+
+  void _removeElectiveOption(int index) {
+    if (_electiveOptions.length <= 1) return;
+    setState(() {
+      final removed = _electiveOptions.removeAt(index);
+      removed.dispose();
+      if (_selectedElectiveOptionIndex >= _electiveOptions.length) {
+        _selectedElectiveOptionIndex = _electiveOptions.length - 1;
+      }
+    });
+  }
+
+  void _showColorPickerForOption(ElectiveOptionDraft opt) {
+    final usedColors = _getUsedWeeklyColorValues();
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Select Color for Option', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: weeklyClassColors.map((color) {
+                final isSelected = color.toARGB32() == opt.color.toARGB32();
+                final isUsed = usedColors.contains(color.toARGB32()) && !isSelected;
+                return GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      opt.color = color;
+                    });
+                    Navigator.pop(ctx);
+                  },
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: isSelected
+                          ? Border.all(color: Theme.of(context).colorScheme.primary, width: 2.5)
+                          : null,
+                    ),
+                    padding: const EdgeInsets.all(3),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: isUsed
+                          ? Icon(Icons.close, color: Colors.white.withValues(alpha: 0.65), size: 12)
+                          : (isSelected ? const Icon(Icons.check, color: Colors.white, size: 14) : null),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   // ── Save subject ─────────────────────────────────────────────────────────
 
   void _save() {
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
+
+    if (_isElective) {
+      final groupName = _nameController.text.trim();
+      if (groupName.isEmpty) {
+        ScaffoldMessenger.of(context).showReplacingSnackBar(
+          const SnackBar(
+            content: Text('Please enter an elective group name.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      if (_electiveOptions.isEmpty) {
+        ScaffoldMessenger.of(context).showReplacingSnackBar(
+          const SnackBar(
+            content: Text('Please add at least one subject to this elective slot.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      for (int i = 0; i < _electiveOptions.length; i++) {
+        final opt = _electiveOptions[i];
+        if (opt.nameController.text.trim().isEmpty) {
+          ScaffoldMessenger.of(context).showReplacingSnackBar(
+            SnackBar(
+              content: Text('Subject #${i + 1} name cannot be empty.'),
+              backgroundColor: Colors.red,
+            ),
+          );
+          return;
+        }
+      }
+
+      if (_schedule.isEmpty) {
+        ScaffoldMessenger.of(context).showReplacingSnackBar(
+          const SnackBar(
+            content: Text('Please add at least one time slot.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      _sortSchedule();
+
+      final allOptions = _electiveOptions.map((opt) {
+        final optName = opt.nameController.text.trim();
+        final optAcronym = opt.acronymController.text.trim().isNotEmpty
+            ? opt.acronymController.text.trim()
+            : optName.acronymFromName();
+        final optRoom = opt.roomController.text.trim().isNotEmpty
+            ? opt.roomController.text.trim()
+            : (opt.selectedLocation?.name ?? _selectedLocation?.name);
+        final optBlock = opt.blockController.text.trim().isNotEmpty
+            ? opt.blockController.text.trim()
+            : (opt.selectedLocation?.block ?? _selectedLocation?.block);
+        final optLocId = opt.selectedLocation?.id ?? _selectedLocation?.id;
+
+        return ElectiveOption(
+          id: opt.id,
+          name: optName,
+          acronym: optAcronym,
+          color: opt.color,
+          locationId: optLocId,
+          room: optRoom,
+          block: optBlock,
+        );
+      }).toList();
+
+      final chosenIdx = _selectedElectiveOptionIndex.clamp(0, allOptions.length - 1);
+      final chosen = allOptions[chosenIdx];
+
+      Provider.of<SubjectProvider>(context, listen: false).addSubject(
+        Subject(
+          name: chosen.name,
+          acronym: chosen.acronym,
+          color: chosen.color,
+          schedule: _schedule,
+          targetAttendance: _targetAttendance,
+          locationId: chosen.locationId,
+          room: chosen.room,
+          block: chosen.block,
+          isElective: true,
+          electiveGroupName: groupName,
+          electiveOptions: allOptions,
+        ),
+      );
+
+      Navigator.pop(context);
+      return;
+    }
 
     final name = _nameController.text.trim();
     final acronymRaw = _acronymController.text.trim();
@@ -999,6 +1238,10 @@ class _AddSubjectScreenState extends State<AddSubjectScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
               children: [
+                // ── Elective Slot Toggle ──────────────────────────────────
+                _buildElectiveToggle(colorScheme),
+                const SizedBox(height: 16),
+
                 // ── Subject Name & Acronym fields ───────────────────────────
                 KeyedSubtree(
                   key: _subjectNameKey,
@@ -1007,11 +1250,12 @@ class _AddSubjectScreenState extends State<AddSubjectScreen> {
                       TextFormField(
                         controller: _nameController,
                         textCapitalization: TextCapitalization.words,
-                        textInputAction: TextInputAction.next,
+                        textInputAction: _isElective ? TextInputAction.done : TextInputAction.next,
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
                         decoration: InputDecoration(
-                          labelText: 'Subject Name',
-                          hintText: 'e.g., Mathematics, Physics',
+                          labelText: _isElective ? 'Elective Group Name' : 'Subject Name',
+                          hintText: _isElective ? 'e.g., Professional Elective I, Open Elective' : 'e.g., Mathematics, Physics',
+                          helperText: _isElective ? 'The group name for this shared timetable slot' : null,
                           filled: true,
                           fillColor: colorScheme.surfaceContainerLowest,
                           border: OutlineInputBorder(
@@ -1034,43 +1278,49 @@ class _AddSubjectScreenState extends State<AddSubjectScreen> {
                             borderRadius: BorderRadius.circular(16),
                             borderSide: BorderSide(color: colorScheme.error, width: 1.5),
                           ),
-                          prefixIcon: Icon(Icons.book_rounded, color: colorScheme.onSurface.withValues(alpha: 0.4)),
+                          prefixIcon: Icon(_isElective ? Icons.category_rounded : Icons.book_rounded, color: colorScheme.onSurface.withValues(alpha: 0.4)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
                         ),
                         validator: (v) =>
                             v == null || v.trim().isEmpty
-                                ? 'Subject name is required'
+                                ? (_isElective ? 'Elective group name is required' : 'Subject name is required')
                                 : null,
                       ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _acronymController,
-                        textCapitalization: TextCapitalization.characters,
-                        textInputAction: TextInputAction.done,
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                        decoration: InputDecoration(
-                          labelText: 'Acronym (Optional)',
-                          hintText: 'e.g., MTH, PHY',
-                          helperText: 'Leave empty to auto-generate',
-                          helperStyle: TextStyle(color: colorScheme.onSurface.withValues(alpha: 0.45)),
-                          filled: true,
-                          fillColor: colorScheme.surfaceContainerLowest,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: BorderSide.none,
+                      if (!_isElective) ...[
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _acronymController,
+                          textCapitalization: TextCapitalization.characters,
+                          textInputAction: TextInputAction.done,
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                          decoration: InputDecoration(
+                            labelText: 'Acronym (Optional)',
+                            hintText: 'e.g., MTH, PHY',
+                            helperText: 'Leave empty to auto-generate',
+                            helperStyle: TextStyle(color: colorScheme.onSurface.withValues(alpha: 0.45)),
+                            filled: true,
+                            fillColor: colorScheme.surfaceContainerLowest,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide.none,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5), width: 1),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide(color: _selectedColor, width: 1.5),
+                            ),
+                            prefixIcon: Icon(Icons.label_rounded, color: colorScheme.onSurface.withValues(alpha: 0.4)),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
                           ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5), width: 1),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: BorderSide(color: _selectedColor, width: 1.5),
-                          ),
-                          prefixIcon: Icon(Icons.label_rounded, color: colorScheme.onSurface.withValues(alpha: 0.4)),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
                         ),
-                      ),
+                      ],
+                      if (_isElective) ...[
+                        const SizedBox(height: 16),
+                        _buildElectiveOptionsSection(colorScheme),
+                      ],
                       const SizedBox(height: 16),
                       // ── Target Attendance Percentage ───────────────────────
                       Container(
@@ -1209,23 +1459,15 @@ class _AddSubjectScreenState extends State<AddSubjectScreen> {
                   ),
                 ),
 
-              const SizedBox(height: 28),
-
-              // ── Color picker ────────────────────────────────────────────
-              _buildColorRow(colorScheme),
-
-              const SizedBox(height: 28),
-
-              // ── Special class toggle ────────────────────────────────────
-              KeyedSubtree(
-                key: _specialToggleKey,
-                child: _buildSpecialClassSection(colorScheme),
-              ),
-
-              const SizedBox(height: 20),
-
-              // ── Elective subject toggle ─────────────────────────────────
-              _buildElectiveSection(colorScheme),
+              if (!_isElective) ...[
+                const SizedBox(height: 28),
+                _buildColorRow(colorScheme),
+                const SizedBox(height: 28),
+                KeyedSubtree(
+                  key: _specialToggleKey,
+                  child: _buildSpecialClassSection(colorScheme),
+                ),
+              ],
 
               const SizedBox(height: 32),
 
@@ -1314,7 +1556,7 @@ class _AddSubjectScreenState extends State<AddSubjectScreen> {
   }
 
 
-  Widget _buildElectiveSection(ColorScheme colorScheme) {
+  Widget _buildElectiveToggle(ColorScheme colorScheme) {
     return Container(
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow,
@@ -1326,43 +1568,227 @@ class _AddSubjectScreenState extends State<AddSubjectScreen> {
           width: 1,
         ),
       ),
-      child: Column(
-        children: [
-          SwitchListTile.adaptive(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            title: const Text('Elective Subject', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-            subtitle: Text(
-              'Mark as an elective option for timetable sharing & preference selection',
-              style: TextStyle(fontSize: 12, color: colorScheme.onSurface.withValues(alpha: 0.5)),
+      child: SwitchListTile.adaptive(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        title: const Text('Elective Slot (Multiple Subjects)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        subtitle: Text(
+          'Define multiple course choices sharing this timetable slot',
+          style: TextStyle(fontSize: 12, color: colorScheme.onSurface.withValues(alpha: 0.5)),
+        ),
+        secondary: Icon(
+          Icons.tune_rounded,
+          color: _isElective ? colorScheme.primary : colorScheme.onSurface.withValues(alpha: 0.4),
+        ),
+        value: _isElective,
+        onChanged: _toggleElective,
+      ),
+    );
+  }
+
+  Widget _buildElectiveOptionsSection(ColorScheme colorScheme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Elective Course Options (${_electiveOptions.length})',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
-            secondary: Icon(
-              Icons.tune_rounded,
-              color: _isElective ? colorScheme.primary : colorScheme.onSurface.withValues(alpha: 0.4),
-            ),
-            value: _isElective,
-            onChanged: (val) {
-              setState(() => _isElective = val);
-            },
-          ),
-          if (_isElective) ...[
-            Divider(height: 1, color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: TextFormField(
-                controller: _electiveGroupController,
-                decoration: InputDecoration(
-                  labelText: 'Elective Slot / Group Name',
-                  hintText: 'e.g. Elective 1, Open Elective, Track A',
-                  helperText: 'Subjects in the same slot share the same elective slot choice on import',
-                  prefixIcon: const Icon(Icons.category_outlined, size: 20),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                ),
+            OutlinedButton.icon(
+              onPressed: _addElectiveOption,
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('Add Subject'),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                visualDensity: VisualDensity.compact,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
             ),
           ],
-        ],
-      ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: colorScheme.primary.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colorScheme.primary.withValues(alpha: 0.2)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline, size: 18, color: colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Select your enrolled subject using the radio button. It will be tracked as your active class across AttendMate. All options and locations are included when sharing the timetable.',
+                  style: TextStyle(fontSize: 12, color: colorScheme.onSurface.withValues(alpha: 0.8), height: 1.3),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...List.generate(_electiveOptions.length, (index) {
+          final opt = _electiveOptions[index];
+          final isSelected = _selectedElectiveOptionIndex == index;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isSelected
+                    ? colorScheme.primary
+                    : colorScheme.outlineVariant.withValues(alpha: 0.4),
+                width: isSelected ? 1.5 : 1.0,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Radio<int>(
+                      value: index,
+                      groupValue: _selectedElectiveOptionIndex,
+                      onChanged: (val) {
+                        setState(() => _selectedElectiveOptionIndex = val ?? 0);
+                      },
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => _selectedElectiveOptionIndex = index),
+                        child: Text(
+                          isSelected
+                              ? 'My Enrolled Elective (Active)'
+                              : 'Elective Option #${index + 1}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                            color: isSelected ? colorScheme.primary : colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_electiveOptions.length > 1)
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                        tooltip: 'Remove option',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        onPressed: () => _removeElectiveOption(index),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    GestureDetector(
+                      onTap: () => _showColorPickerForOption(opt),
+                      child: Tooltip(
+                        message: 'Tap to change color',
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: opt.color,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                            boxShadow: [
+                              BoxShadow(
+                                color: opt.color.withValues(alpha: 0.4),
+                                blurRadius: 4,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(Icons.color_lens_outlined, size: 16, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        controller: opt.nameController,
+                        textCapitalization: TextCapitalization.words,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                        decoration: InputDecoration(
+                          labelText: 'Subject Name',
+                          hintText: 'e.g., Machine Learning',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        controller: opt.acronymController,
+                        textCapitalization: TextCapitalization.characters,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                        decoration: InputDecoration(
+                          labelText: 'Acronym',
+                          hintText: 'e.g., ML',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        controller: opt.roomController,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: InputDecoration(
+                          labelText: 'Room Number (Optional)',
+                          hintText: 'e.g., 301, Lab 2',
+                          prefixIcon: const Icon(Icons.meeting_room_outlined, size: 16),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        controller: opt.blockController,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: InputDecoration(
+                          labelText: 'Block',
+                          hintText: 'e.g., Block A',
+                          prefixIcon: const Icon(Icons.apartment_outlined, size: 16),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
     );
   }
 
@@ -1633,5 +2059,3 @@ class _AddSubjectScreenState extends State<AddSubjectScreen> {
     );
   }
 }
-
-

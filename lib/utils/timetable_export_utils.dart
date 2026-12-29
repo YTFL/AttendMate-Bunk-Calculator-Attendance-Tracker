@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
@@ -143,6 +144,10 @@ class TimetableExportUtils {
     return file;
   }
 
+  @visibleForTesting
+  static Map<String, dynamic> buildImportCompatibleJsonForTest(List<Subject> subjects) =>
+      _buildImportCompatibleJson(_extractWeeklySubjects(subjects), originalSubjects: subjects);
+
   static Map<String, dynamic> _buildImportCompatibleJson(
     List<Subject> subjects, {
     List<Subject>? originalSubjects,
@@ -175,7 +180,28 @@ class TimetableExportUtils {
         final groupName = subject.electiveGroupName?.trim().isNotEmpty == true
             ? subject.electiveGroupName!.trim()
             : 'Elective';
-        electivesMap.putIfAbsent(groupName, () => []).add(item);
+        final groupList = electivesMap.putIfAbsent(groupName, () => []);
+        if (subject.electiveOptions != null && subject.electiveOptions!.isNotEmpty) {
+          for (final opt in subject.electiveOptions!) {
+            if (!groupList.any((e) => (e['name'] as String).toLowerCase() == opt.name.toLowerCase())) {
+              groupList.add({
+                'name': opt.name,
+                if (opt.acronym != null && opt.acronym!.trim().isNotEmpty)
+                  'acronym': opt.acronym!.trim(),
+                'targetAttendance': subject.targetAttendance,
+                if (opt.room != null && opt.room!.trim().isNotEmpty)
+                  'room': opt.room!.trim(),
+                if (opt.block != null && opt.block!.trim().isNotEmpty)
+                  'block': opt.block!.trim(),
+                'schedule': schedule,
+              });
+            }
+          }
+        } else {
+          if (!groupList.any((e) => (e['name'] as String).toLowerCase() == subject.name.toLowerCase())) {
+            groupList.add(item);
+          }
+        }
       } else {
         subjectList.add(item);
       }

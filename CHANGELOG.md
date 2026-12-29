@@ -17,10 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Elective Subject Support & Interactive Timetable Selection**:
   - Added an "Elective Subject" toggle and elective group name input when creating or editing subjects (`AddSubjectScreen`, `EditSubjectScreen`).
+  - Added multi-option elective support (`ElectiveOption` & `ElectiveOptionDraft`) to define/edit multiple sibling elective choices (name, acronym, color, room, block, and location) directly on an elective subject.
   - Added visual `Elective • <Group>` chip badges on subject cards for clear distinction.
-  - Upgraded SQLite database to version 10 with automated schema migration for `isElective` and `electiveGroupName`.
-  - Added interactive `ElectiveSelectionDialog` upon timetable or semester share import, allowing students to select their preferred elective subjects per slot or skip them.
-  - Updated JSON import/export schemas to support grouping elective subjects under `"electives": [{ "name": "...", "subjects": [...] }]`.
+  - Upgraded SQLite database through version 12 with automated schema migrations for `isElective`, `electiveGroupName`, and `electiveOptions`.
+  - Added interactive `ElectiveSelectionDialog` upon timetable or semester share import, allowing students to select their preferred elective subjects per slot (or skip them) while preserving all sibling options on the saved subject.
+  - Updated timetable and semester JSON export/share (`TimetableExportUtils`, `SemesterShareService`) to emit all `electiveOptions` under `"electives": [{ "name": "...", "subjects": [...] }]` with per-option room/block/acronym/color and case-insensitive deduplication.
 - **Mid-Semester New Subjects Import**:
   - Added capability to import newly introduced subjects mid-semester without affecting existing subjects, recurring weekly timetables, or historical attendance records.
   - Supports date-based tracking with top-level or per-subject `"effectiveFrom": "YYYY-MM-DD"`.

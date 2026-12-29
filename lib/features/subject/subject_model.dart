@@ -20,6 +20,7 @@ class Subject {
   final String? block;
   final bool isElective;
   final String? electiveGroupName;
+  final List<ElectiveOption>? electiveOptions;
 
   Subject({
     String? id,
@@ -34,6 +35,7 @@ class Subject {
     this.block,
     this.isElective = false,
     this.electiveGroupName,
+    this.electiveOptions,
   }) : id = id ?? uuid.v4();
 
   factory Subject.fromJson(Map<String, dynamic> json) {
@@ -54,6 +56,11 @@ class Subject {
       block: json['block'] as String?,
       isElective: json['isElective'] as bool? ?? false,
       electiveGroupName: json['electiveGroupName'] as String? ?? json['electiveGroup'] as String?,
+      electiveOptions: json['electiveOptions'] is List
+          ? (json['electiveOptions'] as List<dynamic>)
+              .map((e) => ElectiveOption.fromJson(e as Map<String, dynamic>))
+              .toList()
+          : null,
     );
   }
 
@@ -70,6 +77,8 @@ class Subject {
         'block': block,
         'isElective': isElective,
         if (electiveGroupName != null) 'electiveGroupName': electiveGroupName,
+        if (electiveOptions != null && electiveOptions!.isNotEmpty)
+          'electiveOptions': electiveOptions!.map((e) => e.toJson()).toList(),
       };
 
   Subject copyWith({
@@ -85,6 +94,7 @@ class Subject {
     String? Function()? block,
     bool? isElective,
     String? Function()? electiveGroupName,
+    List<ElectiveOption>? Function()? electiveOptions,
   }) {
     return Subject(
       id: id ?? this.id,
@@ -99,6 +109,7 @@ class Subject {
       block: block != null ? block() : this.block,
       isElective: isElective ?? this.isElective,
       electiveGroupName: electiveGroupName != null ? electiveGroupName() : this.electiveGroupName,
+      electiveOptions: electiveOptions != null ? electiveOptions() : this.electiveOptions,
     );
   }
 
@@ -210,6 +221,68 @@ class Subject {
   /// Returns true if an effective location is set for this class time slot.
   bool hasEffectiveLocation(TimeSlot slot) {
     return getEffectiveLocationId(slot) != null;
+  }
+}
+
+class ElectiveOption {
+  final String id;
+  final String name;
+  final String? acronym;
+  final Color color;
+  final String? locationId;
+  final String? room;
+  final String? block;
+
+  ElectiveOption({
+    String? id,
+    required this.name,
+    this.acronym,
+    required this.color,
+    this.locationId,
+    this.room,
+    this.block,
+  }) : id = id ?? uuid.v4();
+
+  factory ElectiveOption.fromJson(Map<String, dynamic> json) {
+    return ElectiveOption(
+      id: json['id'] as String? ?? uuid.v4(),
+      name: json['name'] as String? ?? '',
+      acronym: json['acronym'] as String?,
+      color: json['color'] != null ? Color(json['color'] as int) : Colors.blue,
+      locationId: json['locationId'] as String?,
+      room: json['room'] as String?,
+      block: json['block'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        if (acronym != null && acronym!.trim().isNotEmpty) 'acronym': acronym!.trim(),
+        'color': color.toARGB32(),
+        if (locationId != null) 'locationId': locationId,
+        if (room != null && room!.trim().isNotEmpty) 'room': room!.trim(),
+        if (block != null && block!.trim().isNotEmpty) 'block': block!.trim(),
+      };
+
+  ElectiveOption copyWith({
+    String? id,
+    String? name,
+    String? acronym,
+    Color? color,
+    String? Function()? locationId,
+    String? Function()? room,
+    String? Function()? block,
+  }) {
+    return ElectiveOption(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      acronym: acronym ?? this.acronym,
+      color: color ?? this.color,
+      locationId: locationId != null ? locationId() : this.locationId,
+      room: room != null ? room() : this.room,
+      block: block != null ? block() : this.block,
+    );
   }
 }
 

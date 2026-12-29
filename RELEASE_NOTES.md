@@ -30,12 +30,13 @@ AttendMate 2.4.0 delivers major enhancements including flexible elective subject
 ### 1. Elective Subject Support & Interactive Timetable Selection
 - **Elective Subject Management**:
   - Mark any subject as an elective with a single toggle when adding or editing subjects, and optionally assign an elective group name (e.g. *Professional Elective I*).
+  - Define and edit multiple sibling elective options (`ElectiveOption` — name, acronym, color, room, block, and location) directly on an elective subject so classmates keep every available choice when importing your shared timetable or semester.
   - Clear visual `Elective • <Group>` chip badges on subject cards for immediate recognition.
-  - Upgraded SQLite database to version 10 with seamless automated migration for existing user data.
+  - Upgraded SQLite database through version 12 with seamless automated migrations for `isElective`, `electiveGroupName`, and `electiveOptions`.
 - **Interactive Elective Picker on Import**:
-  - When importing a shared timetable or semester package that contains elective slots, AttendMate presents an interactive selection dialog allowing you to pick your specific elective for each slot or skip if not enrolled.
+  - When importing a shared timetable or semester package that contains elective slots, AttendMate presents an interactive selection dialog allowing you to pick your specific elective for each slot or skip if not enrolled, while preserving all sibling options on the saved subject.
 - **Structured Elective JSON Sharing**:
-  - Timetable exports and imports now support dedicated `"electives": [{ "name": "...", "subjects": [...] }]` blocks with support for single or multiple choices per elective slot.
+  - Timetable exports and semester shares now export every saved `ElectiveOption` under `"electives": [{ "name": "...", "subjects": [...] }]` with per-option room, block, acronym, and color (deduplicated by name).
 
 ---
 
