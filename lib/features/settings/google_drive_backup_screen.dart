@@ -221,7 +221,7 @@ class _GoogleDriveBackupScreenState extends State<GoogleDriveBackupScreen> {
     setState(() => _isDriveBackupEnabled = val);
     await _driveService.setBackupEnabled(val);
     if (val) {
-      await _driveService.scheduleMidnightBackupTask();
+      await _driveService.scheduleMidnightBackupTask(replace: true);
       if (!mounted) return;
       SnackbarUtils.showSuccessSnackBar(
         context,

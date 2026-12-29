@@ -407,7 +407,7 @@ class _CalendarSyncSelectionScreenState extends State<CalendarSyncSelectionScree
         context: context,
         title: 'Syncing Calendar',
         action: (onProgress) => SystemCalendarService.syncFullTimetable(
-          subjects: subjectProvider.subjects,
+          subjects: subjectProvider.getSubjectsWithAttendance(),
           semester: semesterProvider.semester!,
           isHoliday: subjectProvider.isHoliday,
           onProgress: onProgress,

@@ -40,6 +40,9 @@ class AttendanceProvider with ChangeNotifier {
     await _loadAttendance();
   }
 
+  static bool _isSameDate(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
   Future<void> markAttendance(
     String subjectId,
     DateTime date,
@@ -51,7 +54,7 @@ class AttendanceProvider with ChangeNotifier {
       _attendanceRecords.removeWhere(
         (record) =>
             record.subjectId == subjectId &&
-            record.date == date &&
+            _isSameDate(record.date, date) &&
             (record.slotKey ?? '') == (slotKey ?? ''),
       );
 
@@ -99,7 +102,7 @@ class AttendanceProvider with ChangeNotifier {
         _attendanceRecords.removeWhere(
           (r) =>
               r.subjectId == record.subjectId &&
-              r.date == record.date &&
+              _isSameDate(r.date, record.date) &&
               (r.slotKey ?? '') == (record.slotKey ?? ''),
         );
         _attendanceRecords.add(record);
@@ -145,14 +148,14 @@ class AttendanceProvider with ChangeNotifier {
         return _attendanceRecords.firstWhere(
           (record) =>
               record.subjectId == subjectId &&
-              record.date == date &&
+              _isSameDate(record.date, date) &&
               (record.slotKey ?? '') == slotKey,
         );
       }
 
       return _attendanceRecords.firstWhere((record) {
         return record.subjectId == subjectId &&
-            record.date == date &&
+            _isSameDate(record.date, date) &&
             ((record.slotKey ?? '').isEmpty);
       });
     } catch (e) {
@@ -162,7 +165,7 @@ class AttendanceProvider with ChangeNotifier {
 
   bool isHoliday(DateTime date) {
     // A day is a holiday if all records for that day are 'cancelled'
-    final recordsForDay = _attendanceRecords.where((record) => record.date == date).toList();
+    final recordsForDay = _attendanceRecords.where((record) => _isSameDate(record.date, date)).toList();
     if (recordsForDay.isEmpty) return false;
     return recordsForDay.every((record) => record.status == AttendanceStatus.cancelled);
   }
@@ -188,7 +191,7 @@ class AttendanceProvider with ChangeNotifier {
 
   /// Delete all attendance records for a specific date
   Future<void> deleteRecordsForDate(DateTime date) async {
-    _attendanceRecords.removeWhere((record) => record.date == date);
+    _attendanceRecords.removeWhere((record) => _isSameDate(record.date, date));
     await _databaseService.deleteAttendanceForDate(date);
     notifyListeners();
   }
@@ -202,7 +205,7 @@ class AttendanceProvider with ChangeNotifier {
     _attendanceRecords.removeWhere(
       (record) =>
           record.subjectId == subjectId &&
-          record.date == date &&
+          _isSameDate(record.date, date) &&
           (slotKey == null || (record.slotKey ?? '') == slotKey),
     );
     await _databaseService.deleteSingleAttendance(

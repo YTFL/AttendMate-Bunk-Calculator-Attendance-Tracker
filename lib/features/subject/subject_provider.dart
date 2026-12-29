@@ -1019,6 +1019,20 @@ class SubjectProvider with ChangeNotifier {
   Timer? _autoSyncTimer;
   Timer? _notificationSyncTimer;
   bool _isAutoSyncRunning = false;
+  bool _autoSyncPending = false;
+
+  /// Returns subjects hydrated with active attendance records from [AttendanceProvider].
+  /// Must be used by both automatic and manual calendar sync so Holiday / Absent
+  /// exclusions are always reflected.
+  List<Subject> getSubjectsWithAttendance() {
+    return _subjects.map((subject) {
+      final normalRecords = _attendanceProvider.attendanceRecords
+          .where((r) => r.subjectId == subject.id)
+          .toList();
+      final combined = [...subject.attendanceRecords, ...normalRecords];
+      return subject.copyWith(attendanceRecords: combined);
+    }).toList();
+  }
 
   void _onAttendanceChanged() {
     notifyListeners();
@@ -1048,7 +1062,8 @@ class SubjectProvider with ChangeNotifier {
 
   Future<void> _runAutoSync() async {
     if (_isAutoSyncRunning) {
-      debugPrint("Auto-sync skipped: previous auto-sync execution is still active.");
+      _autoSyncPending = true;
+      debugPrint("Auto-sync already running; queued follow-up sync.");
       return;
     }
     _isAutoSyncRunning = true;
@@ -1059,14 +1074,7 @@ class SubjectProvider with ChangeNotifier {
         return;
       }
 
-      // Combine subject's manual override records with active attendance records from AttendanceProvider
-      final syncedSubjects = _subjects.map((subject) {
-        final normalRecords = _attendanceProvider.attendanceRecords
-            .where((r) => r.subjectId == subject.id)
-            .toList();
-        final combined = [...subject.attendanceRecords, ...normalRecords];
-        return subject.copyWith(attendanceRecords: combined);
-      }).toList();
+      final syncedSubjects = getSubjectsWithAttendance();
 
       // System Calendar Auto-Sync
       try {
@@ -1084,6 +1092,10 @@ class SubjectProvider with ChangeNotifier {
       debugPrint("Auto-sync background error: $e");
     } finally {
       _isAutoSyncRunning = false;
+      if (_autoSyncPending) {
+        _autoSyncPending = false;
+        scheduleAutoSync();
+      }
     }
   }
 }

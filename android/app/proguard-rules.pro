@@ -50,6 +50,7 @@
 -keep class io.flutter.plugins.localnotifications.** { *; }
 -keep class io.flutter.plugins.timezone.** { *; }
 -keep class io.flutter.plugins.workmanager.** { *; }
+-keep class dev.fluttercommunity.workmanager.** { *; }
 -keep class io.flutter.plugins.googlesignin.** { *; }
 
 # Google Play Services & Google Sign-In

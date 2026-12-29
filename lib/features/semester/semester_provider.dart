@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/backup_service.dart';
 import '../../services/database_service.dart';
+import '../../services/notification_service.dart';
 import '../../services/system_calendar_service.dart';
 import 'semester_model.dart';
 
@@ -57,6 +58,12 @@ class SemesterProvider with ChangeNotifier {
     try {
       _semester = semester;
       await _databaseService.saveSemester(semester);
+      try {
+        final subjects = await _databaseService.loadSubjects();
+        await NotificationService().scheduleForSubjects(subjects);
+      } catch (e) {
+        debugPrint('Error refreshing notifications after updateSemester: $e');
+      }
       await BackupService().notifyDataChanged();
       notifyListeners();
     } catch (e) {
@@ -82,6 +89,11 @@ class SemesterProvider with ChangeNotifier {
       // Save the new semester
       _semester = semester;
       await _databaseService.saveSemester(semester);
+      try {
+        await NotificationService().scheduleForSubjects(const []);
+      } catch (e) {
+        debugPrint('Error clearing notifications during createNewSemester: $e');
+      }
       await BackupService().notifyDataChanged();
       notifyListeners();
     } catch (e) {

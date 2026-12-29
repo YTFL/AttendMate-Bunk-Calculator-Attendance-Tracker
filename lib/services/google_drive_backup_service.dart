@@ -266,25 +266,59 @@ class GoogleDriveBackupService {
     }
   }
 
-  static const String workManagerTaskTag = 'daily_semester_backup';
+  static const String legacyPeriodicWorkManagerTaskTag = 'daily_semester_backup';
+  static const String workManagerTaskTag = 'daily_google_drive_midnight_backup';
   static const String workManagerTaskName = 'dailySemesterBackup';
 
-  /// Register periodic midnight backup task with WorkManager
-  Future<void> scheduleMidnightBackupTask() async {
+  @visibleForTesting
+  static DateTime nextMidnightTarget(
+    DateTime now, {
+    bool minimumOneHourAhead = false,
+  }) {
+    var target = DateTime(now.year, now.month, now.day, 0, 0, 0);
+    if (!target.isAfter(now)) {
+      target = DateTime(now.year, now.month, now.day + 1, 0, 0, 0);
+    }
+    if (minimumOneHourAhead && target.difference(now) < const Duration(hours: 1)) {
+      target = DateTime(target.year, target.month, target.day + 1, 0, 0, 0);
+    }
+    return target;
+  }
+
+  /// Register a self-rescheduling one-off backup task aligned to the next local midnight.
+  ///
+  /// Using a chained one-off task instead of a 24h periodic task prevents permanent
+  /// time-of-day drift (e.g. slipping from 00:00 AM to 02:10 AM after Doze/offline delays)
+  /// and avoids resetting/cancelling the pending job on every app launch.
+  Future<void> scheduleMidnightBackupTask({
+    bool replace = false,
+    bool fromBackgroundTask = false,
+  }) async {
     try {
+      // Clean up the legacy periodic task that drifted away from midnight.
+      try {
+        await Workmanager().cancelByUniqueName(legacyPeriodicWorkManagerTaskTag);
+      } catch (_) {}
+
       final now = DateTime.now();
-      var backupTargetTime = DateTime(now.year, now.month, now.day, 0, 0, 0);
-      if (!backupTargetTime.isAfter(now)) {
-        backupTargetTime = backupTargetTime.add(const Duration(days: 1));
-      }
+      final backupTargetTime = nextMidnightTarget(
+        now,
+        minimumOneHourAhead: fromBackgroundTask,
+      );
       final backupInitialDelay = backupTargetTime.difference(now);
 
-      await Workmanager().registerPeriodicTask(
+      // When called from inside the running midnight worker, APPEND chains the next
+      // midnight run without cancelling the active execution. On routine app launches,
+      // KEEP leaves an already-scheduled midnight job untouched.
+      final ExistingWorkPolicy policy = fromBackgroundTask
+          ? ExistingWorkPolicy.append
+          : (replace ? ExistingWorkPolicy.replace : ExistingWorkPolicy.keep);
+
+      await Workmanager().registerOneOffTask(
         workManagerTaskTag,
         workManagerTaskName,
-        frequency: const Duration(days: 1),
         initialDelay: backupInitialDelay,
-        existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+        existingWorkPolicy: policy,
         constraints: Constraints(
           requiresBatteryNotLow: false,
           requiresCharging: false,
@@ -293,16 +327,19 @@ class GoogleDriveBackupService {
           networkType: NetworkType.connected,
         ),
       );
-      debugPrint('GoogleDriveBackupService: Scheduled midnight backup task.');
+      debugPrint(
+        'GoogleDriveBackupService: Scheduled midnight backup task for $backupTargetTime (policy: $policy).',
+      );
     } catch (e) {
       debugPrint('GoogleDriveBackupService scheduleMidnightBackupTask error: $e');
     }
   }
 
-  /// Cancel periodic midnight backup task with WorkManager
+  /// Cancel midnight backup tasks (both current one-off and legacy periodic) with WorkManager
   Future<void> cancelMidnightBackupTask() async {
     try {
       await Workmanager().cancelByUniqueName(workManagerTaskTag);
+      await Workmanager().cancelByUniqueName(legacyPeriodicWorkManagerTaskTag);
       debugPrint('GoogleDriveBackupService: Cancelled midnight backup task.');
     } catch (e) {
       debugPrint('GoogleDriveBackupService cancelMidnightBackupTask error: $e');
@@ -327,12 +364,24 @@ class GoogleDriveBackupService {
       return;
     }
 
-    final signedIn = await GoogleAuthService.instance.isSignedIn();
-    if (!signedIn || GoogleAuthService.instance.currentUser == null) {
+    final hasStoredSignIn = await GoogleAuthService.instance.hasStoredSignIn();
+    if (!hasStoredSignIn) {
       await cancelMidnightBackupTask();
       await DatabaseService().logAppEvent(
         tag: 'GoogleDriveBackup',
         message: 'Midnight cloud backup skipped: User is not signed into Google account.',
+        level: 'WARNING',
+      );
+      return;
+    }
+
+    final signedIn = await GoogleAuthService.instance.isSignedIn();
+    if (!signedIn || GoogleAuthService.instance.currentUser == null) {
+      // Do NOT cancel the midnight task on a transient silent sign-in failure;
+      // keep the schedule intact so the next midnight run or app launch can retry.
+      await DatabaseService().logAppEvent(
+        tag: 'GoogleDriveBackup',
+        message: 'Midnight cloud backup skipped: Silent Google sign-in failed transiently; keeping schedule for next run.',
         level: 'WARNING',
       );
       return;

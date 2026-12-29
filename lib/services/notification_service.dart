@@ -82,7 +82,33 @@ class NotificationService {
     _payloadMap.clear();
 
     final scheduleMode = await _androidScheduleMode();
-    
+
+    // Load semester bounds so notifications are never scheduled after semester ends
+    // (or before it starts).
+    final semester = await DatabaseService().loadSemester();
+    final DateTime? semesterStartDate = semester != null
+        ? DateTime(semester.startDate.year, semester.startDate.month, semester.startDate.day)
+        : null;
+    final DateTime? semesterEndDate = semester != null
+        ? DateTime(semester.endDate.year, semester.endDate.month, semester.endDate.day)
+        : null;
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    if (semesterEndDate != null && today.isAfter(semesterEndDate)) {
+      // Cancel any pending geofence checks queued for today before the semester ended.
+      for (final subject in subjects) {
+        for (final slot in subject.schedule) {
+          final taskKey = getGeofenceTaskKey(subject.id, slot.slotKey, today);
+          try {
+            await Workmanager().cancelByUniqueName(taskKey);
+          } catch (_) {}
+        }
+      }
+      return;
+    }
+
     // Load all attendance records to check what's already marked
     final existingAttendance = await DatabaseService().loadAttendance();
     final locations = await DatabaseService().loadLocations();
@@ -98,6 +124,8 @@ class NotificationService {
           existingAttendance: existingAttendance,
           subjectId: subject.id,
           minutesBefore: 5,
+          semesterStartDate: semesterStartDate,
+          semesterEndDate: semesterEndDate,
         );
         if (preClassTime != null) {
           final preClassNotificationId = getPreClassNotificationId(subject.id, slot);
@@ -145,6 +173,8 @@ class NotificationService {
           slot,
           existingAttendance: existingAttendance,
           subjectId: subject.id,
+          semesterStartDate: semesterStartDate,
+          semesterEndDate: semesterEndDate,
         );
         if (scheduleTime == null) {
           continue;
@@ -396,22 +426,40 @@ class NotificationService {
     return const NotificationDetails(android: androidDetails);
   }
 
-  tz.TZDateTime? _nextInstanceOfSlot(
+  @visibleForTesting
+  DateTime? findNextInstanceOfSlot(
     TimeSlot slot, {
+    required DateTime now,
     List<Attendance>? existingAttendance,
     String? subjectId,
+    DateTime? semesterStartDate,
+    DateTime? semesterEndDate,
   }) {
-    final now = tz.TZDateTime.now(tz.local);
     final today = DateTime(now.year, now.month, now.day);
+    final normalizedStart = semesterStartDate != null
+        ? DateTime(semesterStartDate.year, semesterStartDate.month, semesterStartDate.day)
+        : null;
+    final normalizedEnd = semesterEndDate != null
+        ? DateTime(semesterEndDate.year, semesterEndDate.month, semesterEndDate.day)
+        : null;
+
+    if (normalizedEnd != null && today.isAfter(normalizedEnd)) {
+      return null;
+    }
 
     if (slot.specificDate != null) {
       final scheduledDate = normalizeDate(slot.specificDate)!;
       if (scheduledDate.isBefore(today)) {
         return null;
       }
+      if (normalizedStart != null && scheduledDate.isBefore(normalizedStart)) {
+        return null;
+      }
+      if (normalizedEnd != null && scheduledDate.isAfter(normalizedEnd)) {
+        return null;
+      }
 
-      final scheduledEnd = tz.TZDateTime(
-        tz.local,
+      final scheduledEnd = DateTime(
         scheduledDate.year,
         scheduledDate.month,
         scheduledDate.day,
@@ -446,12 +494,18 @@ class NotificationService {
         candidateDateTime.day,
       );
 
+      if (normalizedEnd != null && candidateDate.isAfter(normalizedEnd)) {
+        break;
+      }
+      if (normalizedStart != null && candidateDate.isBefore(normalizedStart)) {
+        continue;
+      }
+
       if (!slot.occursOnDate(candidateDate)) {
         continue;
       }
 
-      final candidateEnd = tz.TZDateTime(
-        tz.local,
+      final candidateEnd = DateTime(
         candidateDate.year,
         candidateDate.month,
         candidateDate.day,
@@ -481,6 +535,33 @@ class NotificationService {
     return null;
   }
 
+  tz.TZDateTime? _nextInstanceOfSlot(
+    TimeSlot slot, {
+    List<Attendance>? existingAttendance,
+    String? subjectId,
+    DateTime? semesterStartDate,
+    DateTime? semesterEndDate,
+  }) {
+    final now = tz.TZDateTime.now(tz.local);
+    final next = findNextInstanceOfSlot(
+      slot,
+      now: DateTime(now.year, now.month, now.day, now.hour, now.minute, now.second),
+      existingAttendance: existingAttendance,
+      subjectId: subjectId,
+      semesterStartDate: semesterStartDate,
+      semesterEndDate: semesterEndDate,
+    );
+    if (next == null) return null;
+    return tz.TZDateTime(
+      tz.local,
+      next.year,
+      next.month,
+      next.day,
+      next.hour,
+      next.minute,
+    );
+  }
+
   NotificationDetails _preClassNotificationDetails() {
     const androidDetails = AndroidNotificationDetails(
       'pre_class_reminders',
@@ -497,23 +578,41 @@ class NotificationService {
     return const NotificationDetails(android: androidDetails);
   }
 
-  tz.TZDateTime? _nextPreClassInstanceOfSlot(
+  @visibleForTesting
+  DateTime? findNextPreClassInstanceOfSlot(
     TimeSlot slot, {
+    required DateTime now,
     List<Attendance>? existingAttendance,
     String? subjectId,
     int minutesBefore = 5,
+    DateTime? semesterStartDate,
+    DateTime? semesterEndDate,
   }) {
-    final now = tz.TZDateTime.now(tz.local);
     final today = DateTime(now.year, now.month, now.day);
+    final normalizedStart = semesterStartDate != null
+        ? DateTime(semesterStartDate.year, semesterStartDate.month, semesterStartDate.day)
+        : null;
+    final normalizedEnd = semesterEndDate != null
+        ? DateTime(semesterEndDate.year, semesterEndDate.month, semesterEndDate.day)
+        : null;
+
+    if (normalizedEnd != null && today.isAfter(normalizedEnd)) {
+      return null;
+    }
 
     if (slot.specificDate != null) {
       final scheduledDate = normalizeDate(slot.specificDate)!;
       if (scheduledDate.isBefore(today)) {
         return null;
       }
+      if (normalizedStart != null && scheduledDate.isBefore(normalizedStart)) {
+        return null;
+      }
+      if (normalizedEnd != null && scheduledDate.isAfter(normalizedEnd)) {
+        return null;
+      }
 
-      final classStart = tz.TZDateTime(
-        tz.local,
+      final classStart = DateTime(
         scheduledDate.year,
         scheduledDate.month,
         scheduledDate.day,
@@ -550,12 +649,18 @@ class NotificationService {
         candidateDateTime.day,
       );
 
+      if (normalizedEnd != null && candidateDate.isAfter(normalizedEnd)) {
+        break;
+      }
+      if (normalizedStart != null && candidateDate.isBefore(normalizedStart)) {
+        continue;
+      }
+
       if (!slot.occursOnDate(candidateDate)) {
         continue;
       }
 
-      final classStart = tz.TZDateTime(
-        tz.local,
+      final classStart = DateTime(
         candidateDate.year,
         candidateDate.month,
         candidateDate.day,
@@ -585,6 +690,35 @@ class NotificationService {
     }
 
     return null;
+  }
+
+  tz.TZDateTime? _nextPreClassInstanceOfSlot(
+    TimeSlot slot, {
+    List<Attendance>? existingAttendance,
+    String? subjectId,
+    int minutesBefore = 5,
+    DateTime? semesterStartDate,
+    DateTime? semesterEndDate,
+  }) {
+    final now = tz.TZDateTime.now(tz.local);
+    final next = findNextPreClassInstanceOfSlot(
+      slot,
+      now: DateTime(now.year, now.month, now.day, now.hour, now.minute, now.second),
+      existingAttendance: existingAttendance,
+      subjectId: subjectId,
+      minutesBefore: minutesBefore,
+      semesterStartDate: semesterStartDate,
+      semesterEndDate: semesterEndDate,
+    );
+    if (next == null) return null;
+    return tz.TZDateTime(
+      tz.local,
+      next.year,
+      next.month,
+      next.day,
+      next.hour,
+      next.minute,
+    );
   }
 
   int getPreClassNotificationIdFromSlotKey(String subjectId, String slotKey) {

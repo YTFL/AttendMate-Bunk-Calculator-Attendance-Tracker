@@ -101,7 +101,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "setEventColor" -> {
                     val eventId = call.argument<String>("eventId")
-                    val color = call.argument<Int>("color")
+                    val color = call.argument<Number>("color")?.toInt()
                     if (eventId != null && color != null) {
                         try {
                             val updated = setCalendarEventColor(eventId, color)
@@ -111,6 +111,48 @@ class MainActivity : FlutterActivity() {
                         }
                     } else {
                         result.error("INVALID_ARGUMENTS", "eventId and color are required", null)
+                    }
+                }
+                "updateEvent" -> {
+                    val eventId = call.argument<String>("eventId")
+                    val title = call.argument<String>("title")
+                    val description = call.argument<String>("description")
+                    val location = call.argument<String>("location")
+                    val startMillis = call.argument<Number>("startMillis")?.toLong()
+                    val endMillis = call.argument<Number>("endMillis")?.toLong()
+                    val isRecurring = call.argument<Boolean>("isRecurring") ?: false
+                    if (eventId != null && title != null && startMillis != null && endMillis != null) {
+                        try {
+                            val updated = updateCalendarEvent(
+                                eventId = eventId,
+                                title = title,
+                                description = description,
+                                location = location,
+                                startMillis = startMillis,
+                                endMillis = endMillis,
+                                isRecurring = isRecurring,
+                            )
+                            result.success(updated)
+                        } catch (e: Exception) {
+                            result.error("UPDATE_ERROR", e.message, null)
+                        }
+                    } else {
+                        result.error("INVALID_ARGUMENTS", "eventId, title, startMillis, and endMillis are required", null)
+                    }
+                }
+                "syncEventExceptions" -> {
+                    val eventId = call.argument<String>("eventId")
+                    val rawTimestamps = call.argument<List<Number>>("excludedTimestamps")
+                    if (eventId != null) {
+                        try {
+                            val timestamps = rawTimestamps?.map { it.toLong() } ?: emptyList()
+                            val updated = syncCalendarEventExceptions(eventId, timestamps)
+                            result.success(updated)
+                        } catch (e: Exception) {
+                            result.error("EXCEPTION_SYNC_ERROR", e.message, null)
+                        }
+                    } else {
+                        result.error("INVALID_ARGUMENTS", "eventId is required", null)
                     }
                 }
                 "triggerCalendarSync" -> {
@@ -304,12 +346,7 @@ class MainActivity : FlutterActivity() {
             val idLong = eventId.toLongOrNull() ?: return false
             val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, idLong)
             val rows = contentResolver.delete(uri, null, null)
-            if (rows > 0) {
-                triggerCalendarSync()
-                true
-            } else {
-                false
-            }
+            rows > 0
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -336,7 +373,6 @@ class MainActivity : FlutterActivity() {
                 totalDeleted += results.count { (it.count ?: 0) > 0 }
                 ops.clear()
             }
-            triggerCalendarSync()
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -349,10 +385,10 @@ class MainActivity : FlutterActivity() {
             val whereClause: String
             val selectionArgs: Array<String>
             if (calendarId != null && calendarId.isNotEmpty()) {
-                whereClause = "${CalendarContract.Events.CALENDAR_ID} = ? AND (${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.TITLE} LIKE ?)"
+                whereClause = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.DELETED} = 0 AND (${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.TITLE} LIKE ?)"
                 selectionArgs = arrayOf(calendarId, "%AttendMate%", "%AttendMate%")
             } else {
-                whereClause = "(${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.TITLE} LIKE ?)"
+                whereClause = "${CalendarContract.Events.DELETED} = 0 AND (${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.TITLE} LIKE ?)"
                 selectionArgs = arrayOf("%AttendMate%", "%AttendMate%")
             }
 
@@ -375,8 +411,28 @@ class MainActivity : FlutterActivity() {
             }
 
             var totalDeleted = 0
+            // Also include any exception rows linked via ORIGINAL_ID so no orphans remain
+            val exceptionIds = mutableListOf<Long>()
+            for (chunk in eventIds.chunked(100)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                val exArgs = chunk.map { it.toString() }.toTypedArray()
+                contentResolver.query(
+                    CalendarContract.Events.CONTENT_URI,
+                    arrayOf(CalendarContract.Events._ID),
+                    "${CalendarContract.Events.ORIGINAL_ID} IN ($placeholders) AND ${CalendarContract.Events.DELETED} = 0",
+                    exArgs,
+                    null
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(CalendarContract.Events._ID)
+                    while (cursor.moveToNext()) {
+                        exceptionIds.add(cursor.getLong(idIdx))
+                    }
+                }
+            }
+            val allIdsToDelete = (exceptionIds + eventIds).distinct()
+
             val ops = ArrayList<ContentProviderOperation>()
-            for (id in eventIds) {
+            for (id in allIdsToDelete) {
                 val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
                 ops.add(ContentProviderOperation.newDelete(uri).build())
                 if (ops.size >= 100) {
@@ -443,6 +499,7 @@ class MainActivity : FlutterActivity() {
 
     private fun setCalendarEventColor(eventId: String, color: Int): Boolean {
         return try {
+            val cleanEventId = eventId.substringBefore(':').substringBefore('@')
             var accountName: String? = null
             var accountType: String? = null
             var calendarId: String? = null
@@ -452,7 +509,7 @@ class MainActivity : FlutterActivity() {
                 CalendarContract.Events.CONTENT_URI,
                 arrayOf(CalendarContract.Events.CALENDAR_ID),
                 "${CalendarContract.Events._ID} = ?",
-                arrayOf(eventId),
+                arrayOf(cleanEventId),
                 null
             )?.use { cursor ->
                 if (cursor.moveToFirst()) {
@@ -475,7 +532,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-            // 2. Query available EVENT colors from CalendarContract.Colors table for this device/account
+            // 2. Query available EVENT colors from CalendarContract.Colors table for this account
             var bestColorKey: String? = null
             var bestColorVal: Int? = null
             var minDistance = Long.MAX_VALUE
@@ -489,8 +546,15 @@ class MainActivity : FlutterActivity() {
                     CalendarContract.Colors.COLOR_KEY,
                     CalendarContract.Colors.COLOR
                 )
-                val colorsSelection = "${CalendarContract.Colors.COLOR_TYPE} = ?"
-                val colorsArgs = arrayOf(CalendarContract.Colors.TYPE_EVENT.toString())
+                val colorsSelection: String
+                val colorsArgs: Array<String>
+                if (!accountName.isNullOrEmpty() && !accountType.isNullOrEmpty()) {
+                    colorsSelection = "${CalendarContract.Colors.COLOR_TYPE} = ? AND ${CalendarContract.Colors.ACCOUNT_NAME} = ? AND ${CalendarContract.Colors.ACCOUNT_TYPE} = ?"
+                    colorsArgs = arrayOf(CalendarContract.Colors.TYPE_EVENT.toString(), accountName!!, accountType!!)
+                } else {
+                    colorsSelection = "${CalendarContract.Colors.COLOR_TYPE} = ?"
+                    colorsArgs = arrayOf(CalendarContract.Colors.TYPE_EVENT.toString())
+                }
 
                 contentResolver.query(
                     CalendarContract.Colors.CONTENT_URI,
@@ -531,7 +595,7 @@ class MainActivity : FlutterActivity() {
             }
 
             // 3. Step A: Update EVENT_COLOR_KEY only (sanctioned Android path for non-sync-adapters)
-            // Android's CalendarProvider automatically sets EVENT_COLOR from the key without throwing IllegalArgumentException
+            // Android's CalendarProvider automatically resolves EVENT_COLOR from the key and marks DIRTY=1.
             var updated = false
             try {
                 val values = ContentValues().apply {
@@ -541,15 +605,20 @@ class MainActivity : FlutterActivity() {
                     CalendarContract.Events.CONTENT_URI,
                     values,
                     "${CalendarContract.Events._ID} = ?",
-                    arrayOf(eventId)
+                    arrayOf(cleanEventId)
                 )
                 updated = rows > 0
+                android.util.Log.d(
+                    "AttendMateCalendar",
+                    "setCalendarEventColor event=$cleanEventId account=$accountName/$accountType argb=0x${Integer.toHexString(color)} -> key=$bestColorKey rows=$rows"
+                )
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("AttendMateCalendar", "setCalendarEventColor key update failed: ${e.message}")
             }
 
-            // 4. Step B: If EVENT_COLOR_KEY was rejected (e.g. OEM or local offline calendars), update with CALLER_IS_SYNCADAPTER
-            if (!updated && accountName != null && accountType != null) {
+            // 4. Step B: Only apply CALLER_IS_SYNCADAPTER fallback for local offline calendars.
+            // Never set DIRTY=1 manually on synced cloud accounts (e.g. Google Calendar).
+            if (!updated && accountName != null && accountType == CalendarContract.ACCOUNT_TYPE_LOCAL) {
                 try {
                     val syncUri = CalendarContract.Events.CONTENT_URI.buildUpon()
                         .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
@@ -562,13 +631,12 @@ class MainActivity : FlutterActivity() {
                             put(CalendarContract.Events.EVENT_COLOR, bestColorVal)
                         }
                         put(CalendarContract.Events.EVENT_COLOR_KEY, bestColorKey)
-                        put(CalendarContract.Events.DIRTY, 1)
                     }
                     val rows = contentResolver.update(
                         syncUri,
                         syncValues,
                         "${CalendarContract.Events._ID} = ?",
-                        arrayOf(eventId)
+                        arrayOf(cleanEventId)
                     )
                     updated = rows > 0
                 } catch (e: Exception) {
@@ -577,6 +645,231 @@ class MainActivity : FlutterActivity() {
             }
 
             updated
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    /**
+     * Updates an existing calendar event in place without triggering Android's
+     * "Cannot have both DTEND and DURATION in an event" error on recurring series.
+     */
+    private fun updateCalendarEvent(
+        eventId: String,
+        title: String,
+        description: String?,
+        location: String?,
+        startMillis: Long,
+        endMillis: Long,
+        isRecurring: Boolean
+    ): Boolean {
+        return try {
+            val cleanEventId = eventId.substringBefore(':').substringBefore('@')
+            val idLong = cleanEventId.toLongOrNull() ?: return false
+            val values = ContentValues().apply {
+                put(CalendarContract.Events.TITLE, title)
+                if (description != null) {
+                    put(CalendarContract.Events.DESCRIPTION, description)
+                } else {
+                    putNull(CalendarContract.Events.DESCRIPTION)
+                }
+                if (location != null) {
+                    put(CalendarContract.Events.EVENT_LOCATION, location)
+                } else {
+                    putNull(CalendarContract.Events.EVENT_LOCATION)
+                }
+                put(CalendarContract.Events.DTSTART, startMillis)
+                if (isRecurring) {
+                    val durationSeconds = ((endMillis - startMillis) / 1000L).coerceAtLeast(60L)
+                    put(CalendarContract.Events.DURATION, "PT${durationSeconds}S")
+                    putNull(CalendarContract.Events.DTEND)
+                } else {
+                    put(CalendarContract.Events.DTEND, endMillis)
+                    putNull(CalendarContract.Events.DURATION)
+                }
+            }
+            val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, idLong)
+            val rows = contentResolver.update(uri, values, null, null)
+            android.util.Log.d(
+                "AttendMateCalendar",
+                "updateCalendarEvent event=$cleanEventId recurring=$isRecurring rows=$rows"
+            )
+            rows > 0
+        } catch (e: Exception) {
+            android.util.Log.w("AttendMateCalendar", "updateCalendarEvent failed for $eventId: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Declaratively synchronizes cancelled occurrence exceptions for a recurring event
+     * using Android's official CONTENT_EXCEPTION_URI + STATUS_CANCELED mechanism.
+     *
+     * - Unmarked dates (existing STATUS_CANCELED exception rows not in [excludedTimestamps])
+     *   are deleted so the class reappears on the calendar.
+     * - Newly marked dates (holiday / absent / plannedAbsent) get a STATUS_CANCELED
+     *   exception row so both local CalendarProvider and Google Calendar hide that instance.
+     * - Clears any stale EXDATE value and rewrites DTSTART/DURATION so Android invalidates
+     *   the Instances cache immediately.
+     */
+    private fun syncCalendarEventExceptions(
+        eventId: String,
+        excludedTimestamps: List<Long>
+    ): Boolean {
+        return try {
+            val masterIdLong = eventId.toLongOrNull() ?: return false
+            var calendarId: String? = null
+            var dtstart: Long? = null
+            var duration: String? = null
+            var rrule: String? = null
+            var existingExdate: String? = null
+
+            contentResolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                arrayOf(
+                    CalendarContract.Events.CALENDAR_ID,
+                    CalendarContract.Events.DTSTART,
+                    CalendarContract.Events.DURATION,
+                    CalendarContract.Events.RRULE,
+                    CalendarContract.Events.EXDATE
+                ),
+                "${CalendarContract.Events._ID} = ? AND ${CalendarContract.Events.DELETED} = 0",
+                arrayOf(eventId),
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    calendarId = cursor.getString(0)
+                    dtstart = if (cursor.isNull(1)) null else cursor.getLong(1)
+                    duration = cursor.getString(2)
+                    rrule = cursor.getString(3)
+                    existingExdate = cursor.getString(4)
+                }
+            }
+
+            if (calendarId == null || rrule == null) {
+                return false
+            }
+
+            var accountName: String? = null
+            var accountType: String? = null
+            contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                arrayOf(CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE),
+                "${CalendarContract.Calendars._ID} = ?",
+                arrayOf(calendarId),
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    accountName = cursor.getString(0)
+                    accountType = cursor.getString(1)
+                }
+            }
+
+            // 1. Read existing non-deleted cancellation exception rows for this master event
+            val existingByMinute = mutableMapOf<Long, Long>() // originalInstanceMinute -> exceptionEventId
+            contentResolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                arrayOf(
+                    CalendarContract.Events._ID,
+                    CalendarContract.Events.ORIGINAL_INSTANCE_TIME,
+                    CalendarContract.Events.STATUS
+                ),
+                "${CalendarContract.Events.ORIGINAL_ID} = ? AND ${CalendarContract.Events.DELETED} = 0 AND ${CalendarContract.Events.STATUS} = ?",
+                arrayOf(eventId, CalendarContract.Events.STATUS_CANCELED.toString()),
+                null
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(CalendarContract.Events._ID)
+                val tsIdx = cursor.getColumnIndex(CalendarContract.Events.ORIGINAL_INSTANCE_TIME)
+                while (cursor.moveToNext()) {
+                    if (!cursor.isNull(tsIdx)) {
+                        val exId = cursor.getLong(idIdx)
+                        val exTs = cursor.getLong(tsIdx)
+                        existingByMinute[exTs / 60_000L] = exId
+                    }
+                }
+            }
+
+            val desiredByMinute = excludedTimestamps.associateBy { it / 60_000L }
+            var changed = false
+
+            // 2. Remove stale cancellation exceptions for dates that are no longer excluded
+            for ((minuteKey, exId) in existingByMinute) {
+                if (!desiredByMinute.containsKey(minuteKey)) {
+                    val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, exId)
+                    val deleted = contentResolver.delete(uri, null, null)
+                    if (deleted > 0) changed = true
+                }
+            }
+
+            // 3. Insert cancellation exceptions for newly excluded dates
+            // Use the standard (non-sync-adapter) CONTENT_EXCEPTION_URI first so Android sets DIRTY=1
+            // and Google Calendar's sync adapter propagates the cancellation to the cloud.
+            val baseExceptionUri = CalendarContract.Events.CONTENT_EXCEPTION_URI
+                .buildUpon()
+                .appendPath(eventId)
+                .build()
+
+            for ((minuteKey, ts) in desiredByMinute) {
+                if (existingByMinute.containsKey(minuteKey)) continue
+
+                val values = ContentValues().apply {
+                    put(CalendarContract.Events.ORIGINAL_INSTANCE_TIME, ts)
+                    put(CalendarContract.Events.STATUS, CalendarContract.Events.STATUS_CANCELED)
+                }
+
+                var insertedUri: Uri? = null
+                try {
+                    insertedUri = contentResolver.insert(baseExceptionUri, values)
+                } catch (_: Exception) {
+                    insertedUri = null
+                }
+
+                // Fallback for local/OEM calendars that require sync-adapter parameters
+                if (insertedUri == null && accountName != null && accountType != null) {
+                    try {
+                        val syncExUri = CalendarContract.Events.CONTENT_EXCEPTION_URI.buildUpon()
+                            .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+                            .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, accountName)
+                            .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE, accountType)
+                            .appendPath(eventId)
+                            .build()
+                        insertedUri = contentResolver.insert(syncExUri, values)
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+
+                if (insertedUri != null) {
+                    changed = true
+                }
+            }
+
+            // 4. Clear any legacy EXDATE and touch DTSTART/DURATION so CalendarProvider
+            // invalidates its Instances expansion cache immediately.
+            if (!existingExdate.isNullOrEmpty() || changed) {
+                try {
+                    val masterUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, masterIdLong)
+                    val touchValues = ContentValues().apply {
+                        if (!existingExdate.isNullOrEmpty()) {
+                            putNull(CalendarContract.Events.EXDATE)
+                        }
+                        if (dtstart != null) {
+                            put(CalendarContract.Events.DTSTART, dtstart)
+                        }
+                        if (duration != null) {
+                            put(CalendarContract.Events.DURATION, duration)
+                        }
+                    }
+                    if (touchValues.size() > 0) {
+                        contentResolver.update(masterUri, touchValues, null, null)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+
+            true
         } catch (e: Exception) {
             e.printStackTrace()
             false

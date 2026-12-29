@@ -216,4 +216,121 @@ void main() {
       expect(isMarked, isTrue);
     });
   });
+
+  group('NotificationService semester boundary checks', () {
+    final notificationService = NotificationService();
+    final mondaySlot = TimeSlot(
+      day: DayOfWeek.monday,
+      startTime: const TimeOfDay(hour: 10, minute: 0),
+      endTime: const TimeOfDay(hour: 11, minute: 0),
+    );
+
+    test('returns null for both pre-class and end-of-class after semester ends', () {
+      final now = DateTime(2026, 12, 26, 9, 0); // Saturday
+      final semesterEnd = DateTime(2026, 12, 20);
+
+      final endNext = notificationService.findNextInstanceOfSlot(
+        mondaySlot,
+        now: now,
+        semesterEndDate: semesterEnd,
+      );
+      final preNext = notificationService.findNextPreClassInstanceOfSlot(
+        mondaySlot,
+        now: now,
+        semesterEndDate: semesterEnd,
+      );
+
+      expect(endNext, isNull);
+      expect(preNext, isNull);
+    });
+
+    test('returns null when next recurring occurrence falls after semester end date', () {
+      final now = DateTime(2026, 12, 21, 12, 0); // Monday after class ended
+      final semesterEnd = DateTime(2026, 12, 21); // Ends today
+
+      final endNext = notificationService.findNextInstanceOfSlot(
+        mondaySlot,
+        now: now,
+        semesterEndDate: semesterEnd,
+      );
+      final preNext = notificationService.findNextPreClassInstanceOfSlot(
+        mondaySlot,
+        now: now,
+        semesterEndDate: semesterEnd,
+      );
+
+      expect(endNext, isNull);
+      expect(preNext, isNull);
+    });
+
+    test('still schedules notifications on the final day of the semester before class time', () {
+      final now = DateTime(2026, 12, 21, 9, 0); // Monday before class
+      final semesterEnd = DateTime(2026, 12, 21);
+
+      final endNext = notificationService.findNextInstanceOfSlot(
+        mondaySlot,
+        now: now,
+        semesterEndDate: semesterEnd,
+      );
+      final preNext = notificationService.findNextPreClassInstanceOfSlot(
+        mondaySlot,
+        now: now,
+        semesterEndDate: semesterEnd,
+      );
+
+      expect(endNext, equals(DateTime(2026, 12, 21, 11, 0)));
+      expect(preNext, equals(DateTime(2026, 12, 21, 9, 55)));
+    });
+
+    test('returns null for one-off specificDate slot after semester end date', () {
+      final now = DateTime(2026, 12, 20, 9, 0);
+      final semesterEnd = DateTime(2026, 12, 21);
+      final extraSlot = TimeSlot(
+        day: DayOfWeek.tuesday,
+        startTime: const TimeOfDay(hour: 10, minute: 0),
+        endTime: const TimeOfDay(hour: 11, minute: 0),
+        specificDate: DateTime(2026, 12, 22),
+        isExtra: true,
+      );
+
+      expect(
+        notificationService.findNextInstanceOfSlot(
+          extraSlot,
+          now: now,
+          semesterEndDate: semesterEnd,
+        ),
+        isNull,
+      );
+      expect(
+        notificationService.findNextPreClassInstanceOfSlot(
+          extraSlot,
+          now: now,
+          semesterEndDate: semesterEnd,
+        ),
+        isNull,
+      );
+    });
+
+    test('skips dates before semester start date when finding next occurrence', () {
+      final now = DateTime(2026, 12, 20, 9, 0); // Sunday
+      final semesterStart = DateTime(2026, 12, 28); // Next Monday
+      final semesterEnd = DateTime(2027, 4, 30);
+
+      final endNext = notificationService.findNextInstanceOfSlot(
+        mondaySlot,
+        now: now,
+        semesterStartDate: semesterStart,
+        semesterEndDate: semesterEnd,
+      );
+      final preNext = notificationService.findNextPreClassInstanceOfSlot(
+        mondaySlot,
+        now: now,
+        semesterStartDate: semesterStart,
+        semesterEndDate: semesterEnd,
+      );
+
+      expect(endNext, equals(DateTime(2026, 12, 28, 11, 0)));
+      expect(preNext, equals(DateTime(2026, 12, 28, 9, 55)));
+    });
+  });
 }

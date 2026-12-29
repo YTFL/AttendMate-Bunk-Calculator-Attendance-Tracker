@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:device_calendar_plus/device_calendar_plus.dart' as dcp;
 import 'package:attendmate/features/attendance/attendance_model.dart';
 import 'package:attendmate/features/subject/subject_model.dart';
 import 'package:attendmate/features/semester/semester_model.dart';
 import 'package:attendmate/features/planner/planned_leave_model.dart';
+import 'package:attendmate/services/system_calendar_service.dart';
 
 // Deterministic 64-bit FNV-1a hash implementation matching CalendarService
 String computeSlotHash(String rawContent) {
@@ -284,6 +286,210 @@ void main() {
       expect(uniqueICalId.endsWith('@attendmate.app'), isTrue);
       expect(uniqueICalId, contains('sub-cs101'));
       expect(uniqueICalId, contains('0_09_00_10_00'));
+    });
+  });
+
+  group('SystemCalendarService.needsRecurrenceRecreate', () {
+    test('returns false when both rules are null (unchanged one-off)', () {
+      expect(
+        SystemCalendarService.needsRecurrenceRecreate(
+          existingRule: null,
+          expectedRule: null,
+        ),
+        isFalse,
+      );
+    });
+
+    test('returns true when switching between one-off and weekly recurrence', () {
+      final weekly = dcp.WeeklyRecurrence(
+        daysOfWeek: [dcp.DayOfWeek.monday],
+        end: dcp.UntilEnd(DateTime(2027, 1, 31)),
+      );
+      expect(
+        SystemCalendarService.needsRecurrenceRecreate(
+          existingRule: null,
+          expectedRule: weekly,
+        ),
+        isTrue,
+      );
+      expect(
+        SystemCalendarService.needsRecurrenceRecreate(
+          existingRule: weekly,
+          expectedRule: null,
+        ),
+        isTrue,
+      );
+    });
+
+    test('returns false when weekly day and until date match', () {
+      final r1 = dcp.WeeklyRecurrence(
+        daysOfWeek: [dcp.DayOfWeek.monday],
+        end: dcp.UntilEnd(DateTime(2027, 1, 31)),
+      );
+      final r2 = dcp.WeeklyRecurrence(
+        daysOfWeek: [dcp.DayOfWeek.monday],
+        end: dcp.UntilEnd(DateTime(2027, 1, 31, 23, 59)),
+      );
+      expect(
+        SystemCalendarService.needsRecurrenceRecreate(
+          existingRule: r1,
+          expectedRule: r2,
+        ),
+        isFalse,
+      );
+    });
+
+    test('returns false when UTC-parsed UNTIL represents the same local calendar day', () {
+      final localEnd = DateTime(2027, 1, 31, 23, 59, 59);
+      final parsedUtcEnd = localEnd.toUtc();
+      final expected = dcp.WeeklyRecurrence(
+        daysOfWeek: [dcp.DayOfWeek.monday],
+        end: dcp.UntilEnd(localEnd),
+      );
+      final fromProvider = dcp.WeeklyRecurrence(
+        daysOfWeek: [dcp.DayOfWeek.monday],
+        end: dcp.UntilEnd(parsedUtcEnd),
+      );
+      expect(
+        SystemCalendarService.needsRecurrenceRecreate(
+          existingRule: fromProvider,
+          expectedRule: expected,
+        ),
+        isFalse,
+      );
+    });
+
+    test('returns true when until date or weekday changes', () {
+      final r1 = dcp.WeeklyRecurrence(
+        daysOfWeek: [dcp.DayOfWeek.monday],
+        end: dcp.UntilEnd(DateTime(2027, 1, 31)),
+      );
+      final changedEnd = dcp.WeeklyRecurrence(
+        daysOfWeek: [dcp.DayOfWeek.monday],
+        end: dcp.UntilEnd(DateTime(2027, 2, 15)),
+      );
+      final changedDay = dcp.WeeklyRecurrence(
+        daysOfWeek: [dcp.DayOfWeek.tuesday],
+        end: dcp.UntilEnd(DateTime(2027, 1, 31)),
+      );
+      expect(
+        SystemCalendarService.needsRecurrenceRecreate(
+          existingRule: r1,
+          expectedRule: changedEnd,
+        ),
+        isTrue,
+      );
+      expect(
+        SystemCalendarService.needsRecurrenceRecreate(
+          existingRule: r1,
+          expectedRule: changedDay,
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('SystemCalendarService.formatExdates', () {
+    test('returns null when no dates are excluded', () {
+      expect(SystemCalendarService.formatExdates([]), isNull);
+    });
+
+    test('formats UTC dates as comma-separated EXDATE timestamps', () {
+      final result = SystemCalendarService.formatExdates([
+        DateTime.utc(2026, 12, 29, 11, 0),
+        DateTime.utc(2027, 1, 5, 11, 0),
+      ]);
+      expect(result, equals('20261229T110000Z,20270105T110000Z'));
+    });
+  });
+
+  group('SystemCalendarService.collectExcludedOccurrences', () {
+    final slotTue = TimeSlot(
+      day: DayOfWeek.tuesday,
+      startTime: const TimeOfDay(hour: 16, minute: 30),
+      endTime: const TimeOfDay(hour: 17, minute: 0),
+    );
+    final anchor = DateTime(2026, 12, 22); // Tuesday
+    final until = DateTime(2027, 1, 12); // Tuesday (4 occurrences)
+
+    test('excludes holiday days, absent, cancelled, and plannedAbsent slots while keeping attended/unmarked', () {
+      final subject = Subject(
+        id: 'sub-os',
+        name: 'Operating Systems',
+        acronym: 'OS',
+        color: Colors.blue,
+        schedule: [slotTue],
+        targetAttendance: 75,
+        attendanceRecords: [
+          // Dec 22 attended -> must stay on calendar
+          Attendance(
+            subjectId: 'sub-os',
+            date: DateTime(2026, 12, 22, 16, 45),
+            status: AttendanceStatus.attended,
+            slotKey: slotTue.slotKey,
+          ),
+          // Dec 29 absent (with non-zero time) -> must be excluded
+          Attendance(
+            subjectId: 'sub-os',
+            date: DateTime(2026, 12, 29, 9, 15),
+            status: AttendanceStatus.absent,
+            slotKey: slotTue.slotKey,
+          ),
+          // Jan 5 plannedAbsent on a different slot -> must NOT exclude this slot
+          Attendance(
+            subjectId: 'sub-os',
+            date: DateTime(2027, 1, 5),
+            status: AttendanceStatus.plannedAbsent,
+            slotKey: '1-10:00-11:00',
+          ),
+          // Jan 12 cancelled (null slotKey = applies to all slots) -> must be excluded
+          Attendance(
+            subjectId: 'sub-os',
+            date: DateTime(2027, 1, 12),
+            status: AttendanceStatus.cancelled,
+          ),
+        ],
+      );
+
+      final excluded = SystemCalendarService.collectExcludedOccurrences(
+        subject: subject,
+        slot: slotTue,
+        anchorDate: anchor,
+        untilDate: until,
+        // Jan 5 is a full-day holiday -> must be excluded even though slot record differs
+        isHoliday: (d) => d.year == 2027 && d.month == 1 && d.day == 5,
+      );
+
+      expect(
+        excluded,
+        equals([
+          DateTime(2026, 12, 29, 16, 30),
+          DateTime(2027, 1, 5, 16, 30),
+          DateTime(2027, 1, 12, 16, 30),
+        ]),
+      );
+    });
+
+    test('returns empty when nothing is excluded or when holiday/absent is unmarked', () {
+      final subject = Subject(
+        id: 'sub-os',
+        name: 'Operating Systems',
+        acronym: 'OS',
+        color: Colors.blue,
+        schedule: [slotTue],
+        targetAttendance: 75,
+        attendanceRecords: const [],
+      );
+
+      final excluded = SystemCalendarService.collectExcludedOccurrences(
+        subject: subject,
+        slot: slotTue,
+        anchorDate: anchor,
+        untilDate: until,
+        isHoliday: (_) => false,
+      );
+
+      expect(excluded, isEmpty);
     });
   });
 }

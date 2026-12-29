@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:attendmate/services/backup_service.dart';
+import 'package:attendmate/services/google_drive_backup_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -64,6 +65,48 @@ void main() {
 
       await service.clearUnbackedDataChanges();
       expect(await service.hasUnbackedDataChanges(), isFalse);
+    });
+  });
+
+  group('GoogleDriveBackupService.nextMidnightTarget', () {
+    test('schedules upcoming midnight for daytime launches', () {
+      final now = DateTime(2026, 12, 26, 21, 13, 41);
+      expect(
+        GoogleDriveBackupService.nextMidnightTarget(now),
+        equals(DateTime(2026, 12, 27, 0, 0, 0)),
+      );
+    });
+
+    test('schedules tonight midnight when enabled late at night', () {
+      final now = DateTime(2026, 12, 26, 23, 30, 0);
+      expect(
+        GoogleDriveBackupService.nextMidnightTarget(now),
+        equals(DateTime(2026, 12, 27, 0, 0, 0)),
+      );
+    });
+
+    test('schedules next day midnight when running right after midnight', () {
+      final now = DateTime(2026, 12, 27, 0, 0, 5);
+      expect(
+        GoogleDriveBackupService.nextMidnightTarget(now, minimumOneHourAhead: true),
+        equals(DateTime(2026, 12, 28, 0, 0, 0)),
+      );
+    });
+
+    test('skips imminent midnight when rescheduling from background with clock jitter', () {
+      final now = DateTime(2026, 12, 26, 23, 59, 50);
+      expect(
+        GoogleDriveBackupService.nextMidnightTarget(now, minimumOneHourAhead: true),
+        equals(DateTime(2026, 12, 28, 0, 0, 0)),
+      );
+    });
+
+    test('realigns back to midnight when a run fires late (e.g. 02:10 AM)', () {
+      final now = DateTime(2026, 12, 27, 2, 10, 35);
+      expect(
+        GoogleDriveBackupService.nextMidnightTarget(now, minimumOneHourAhead: true),
+        equals(DateTime(2026, 12, 28, 0, 0, 0)),
+      );
     });
   });
 }

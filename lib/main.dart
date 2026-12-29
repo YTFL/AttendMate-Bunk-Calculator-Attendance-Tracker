@@ -106,9 +106,15 @@ void callbackDispatcher() {
           message: 'Daily midnight Google Drive cloud backup task triggered by Android WorkManager.',
           level: 'INFO',
         );
+        final driveService = GoogleDriveBackupService();
+        // Chain next exact midnight run first so an OS kill mid-upload won't drop the schedule.
+        if (await driveService.isBackupEnabled() &&
+            await GoogleAuthService.instance.hasStoredSignIn()) {
+          await driveService.scheduleMidnightBackupTask(fromBackgroundTask: true);
+        }
         final hadChanges = await BackupService().hasUnbackedDataChanges();
         // Google Drive cloud backup (Local backups are handled exclusively via the post-session delayed routine)
-        await GoogleDriveBackupService().executeMidnightBackup(forceIfHadChanges: hadChanges);
+        await driveService.executeMidnightBackup(forceIfHadChanges: hadChanges);
       } else if (task == 'testBackgroundBackup') {
         await DatabaseService().logAppEvent(
           tag: 'Workmanager',
@@ -179,6 +185,25 @@ Future<void> _performGeofenceCheck(
       tag: 'Geofence',
       message: 'Starting check for subject: $subjectName ($subjectId), locationId: $locationId',
     );
+
+    final semester = await db.loadSemester();
+    if (semester != null) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final semesterEnd = DateTime(
+        semester.endDate.year,
+        semester.endDate.month,
+        semester.endDate.day,
+      );
+      if (today.isAfter(semesterEnd)) {
+        await db.logAppEvent(
+          tag: 'Geofence',
+          message: 'Skipped: Semester ended on ${semesterEnd.toIso8601String()}.',
+          level: 'INFO',
+        );
+        return;
+      }
+    }
 
     // Load the specific location configuration
     final locations = await db.loadLocations();
@@ -536,22 +561,7 @@ Future<void> main() async {
     databaseErrorMessage = e.toString();
   }
 
-      // Catch-up check for Google Drive backup
-    try {
-      if (await GoogleDriveBackupService().isBackupEnabled()) {
-        final lastDriveBackup = await GoogleDriveBackupService().getLastBackupTime();
-        final now = DateTime.now();
-        if (lastDriveBackup == null || (lastDriveBackup.year != now.year || lastDriveBackup.month != now.month || lastDriveBackup.day != now.day)) {
-          if (await GoogleAuthService.instance.isSignedIn()) {
-            unawaited(GoogleDriveBackupService().executeMidnightBackup());
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint('Google Drive catch-up backup check note: $e');
-    }
-
-    // Initialize WorkManager for background update checks
+  // Initialize WorkManager for background update checks and midnight backups
   try {
     await Workmanager().initialize(callbackDispatcher);
     
@@ -581,9 +591,9 @@ Future<void> main() async {
     try {
       final driveService = GoogleDriveBackupService();
       final backupEnabled = await driveService.isBackupEnabled();
-      final signedIn = await GoogleAuthService.instance.isSignedIn();
+      final hasStoredSignIn = await GoogleAuthService.instance.hasStoredSignIn();
 
-      if (backupEnabled && signedIn) {
+      if (backupEnabled && hasStoredSignIn) {
         await driveService.scheduleMidnightBackupTask();
       } else {
         await driveService.cancelMidnightBackupTask();
@@ -593,6 +603,24 @@ Future<void> main() async {
     }
   } catch (e) {
     debugPrint('WorkManager initialization failed: $e');
+  }
+
+  // Catch-up check for Google Drive backup (runs after WorkManager is initialized)
+  try {
+    if (await GoogleDriveBackupService().isBackupEnabled()) {
+      final lastDriveBackup = await GoogleDriveBackupService().getLastBackupTime();
+      final now = DateTime.now();
+      if (lastDriveBackup == null ||
+          (lastDriveBackup.year != now.year ||
+              lastDriveBackup.month != now.month ||
+              lastDriveBackup.day != now.day)) {
+        if (await GoogleAuthService.instance.hasStoredSignIn()) {
+          unawaited(GoogleDriveBackupService().executeMidnightBackup());
+        }
+      }
+    }
+  } catch (e) {
+    debugPrint('Google Drive catch-up backup check note: $e');
   }
 
   // Track database initialization status

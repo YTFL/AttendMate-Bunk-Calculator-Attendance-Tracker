@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.4.0] - 2026-11-08
+## [2.4.0] - 2026-12-29
 
 > [!IMPORTANT]
 > **Unified Calendar Synchronization & Google Drive Cloud Backup Upgrade**
@@ -69,14 +69,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Enforced non-interactive authentication checks during background Google Drive status queries.
 - **Dynamic Midnight Background Task & Notification Gating**:
   - Fixed spurious midnight backup notifications firing when unauthenticated with Google.
-  - Dynamically register and cancel the midnight WorkManager background task (`daily_semester_backup`) based on whether Google Drive backup is enabled and the user is authenticated, automatically cleaning up orphaned background tasks.
+  - Dynamically register and cancel the midnight WorkManager background task (`daily_google_drive_midnight_backup`) based on whether Google Drive backup is enabled and the user has a stored Google sign-in, automatically cleaning up legacy `daily_semester_backup` periodic tasks.
 - **Google Drive Midnight Backup Reliability**:
   - Added independent modification timestamp tracking (`last_data_modified_timestamp_ms` and `last_google_drive_backup_timestamp_ms`) to ensure Drive backups run reliably at midnight even if local backups clear the dirty flag earlier in the day.
-  - Updated WorkManager periodic backup policy to `ExistingPeriodicWorkPolicy.keep` with `NetworkType.connected` constraints.
+  - Replaced the drifted 24-hour periodic task (`ExistingPeriodicWorkPolicy.update`) with a self-rescheduling exact-midnight one-off task (`daily_google_drive_midnight_backup`), automatically cancelling the legacy `daily_semester_backup` periodic job, preserving the schedule on transient silent sign-in failures via `hasStoredSignIn()`, initializing WorkManager before catch-up checks, and adding ProGuard keep rules for `dev.fluttercommunity.workmanager`.
   - Added app launch catch-up check to automatically trigger missed backups if the device was asleep or in battery doze at midnight.
 - **Smart Pre-Class Notification Filtering**:
   - Automatically suppress 5-minute pre-class room reminders if a future or current class is marked absent or holiday (cancelled), eliminating unnecessary notifications for cancelled or missed classes.
   - Pre-class reminders remain active for classes marked present (attended) or unmarked.
+- **Post-Semester Notification Cancellation**:
+  - Bounded pre-class reminders, end-of-class attendance reminders, and background geofence checks to the active semester's start and end dates so no notifications are scheduled after a semester ends (or before it begins).
+  - Automatically cancel all pending notifications and geofence tasks once the semester end date has passed, and immediately refresh/clear reminders when updating a semester or creating a new one.
+- **Native Calendar Sync Creation, Recurrence & Pruning Hardening**:
+  - Replaced `device_calendar_plus.updateEvent()` with native `updateCalendarEvent` to write `DURATION` (clearing `DTEND`) for recurring events and `DTEND` (clearing `DURATION`) for one-off events, resolving `"Cannot have both DTEND and DURATION in an event"` failures that caused events to be repeatedly deleted and recreated as duplicates.
+  - Normalized `UNTIL` recurrence end dates to `23:59:59` local and compared `until.toLocal()` inside `needsRecurrenceRecreate()` so UTC-parsed provider rules match local rules and the semester's final day is inclusive.
+  - Always remove deleted/mismatched `system_calendar_events` rows from SQLite before recreating an event, preventing dangling IDs if creation fails.
+  - Replaced silent mutex drops with a serialized async queue (`_runSerialized`) so overlapping sync/delete operations never get skipped.
+  - Filtered `CalendarContract.Colors` by `ACCOUNT_NAME` / `ACCOUNT_TYPE`, fixed `setEventColor` `Number.toInt()` decoding (Flutter sends ARGB colors > `0x7FFFFFFF` as `Long`, previously throwing `ClassCastException` and leaving all events default blue), restricted `CALLER_IS_SYNCADAPTER` color fallback to local offline calendars (no `DIRTY=1` on Google Calendar), added `DELETED = 0` and child-exception cascading to `pruneAttendMateEvents`, and stopped spamming `triggerCalendarSync()` on every individual delete.
+  - Added `SubjectProvider.getSubjectsWithAttendance()` and used it in both auto-sync and manual "Sync Timetable Now" (manual sync previously passed empty `attendanceRecords`), normalized date comparisons in `AttendanceProvider` to calendar day, queued follow-up auto-syncs instead of dropping overlapping edits, and synced recurring Holiday/Absent/PlannedAbsent exclusions declaratively via `CONTENT_EXCEPTION_URI` + `STATUS_CANCELED`.
 
 ## [2.3.0] - 2026-10-25
 

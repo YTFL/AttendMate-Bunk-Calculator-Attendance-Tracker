@@ -34,6 +34,10 @@ class GoogleAuthService extends ChangeNotifier {
 
   GoogleSignInAccount? get currentUser => _currentUser ?? _googleSignIn.currentUser;
 
+  /// Checks whether Google Play Services reports a cached signed-in account
+  /// without performing a network-dependent silent sign-in.
+  Future<bool> hasStoredSignIn() => _googleSignIn.isSignedIn();
+
   Future<bool> isSignedIn() async {
     final signedIn = await _googleSignIn.isSignedIn();
     if (signedIn && _currentUser == null && !_silentSignInAttempted) {
