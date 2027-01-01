@@ -419,27 +419,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 isDownloading: _isDownloading,
                 downloadProgress: downloadProgress,
                 onInstallNow: () async {
-                  routeSetState(() {
-                    _isDownloading = true;
-                    downloadProgress = 0.0;
-                  });
-
                   if (!mounted) return;
                   final navigator = Navigator.of(routeContext);
                   final messenger = ScaffoldMessenger.of(routeContext);
 
                   try {
-                    // Download APK with progress callback
-                    final apkFile = await _updateService.downloadAPK(
-                      _pendingUpdate!.version,
-                      onProgress: (progress) {
-                        if (mounted) {
-                          routeSetState(() {
-                            downloadProgress = progress;
-                          });
-                        }
-                      },
-                    );
+                    // Reuse already-downloaded APK for this version instead of re-downloading
+                    var apkFile = await _updateService.getDownloadedAPK(_pendingUpdate!.version);
+                    if (apkFile == null) {
+                      routeSetState(() {
+                        _isDownloading = true;
+                        downloadProgress = 0.0;
+                      });
+                      apkFile = await _updateService.downloadAPK(
+                        _pendingUpdate!.version,
+                        onProgress: (progress) {
+                          if (mounted) {
+                            routeSetState(() {
+                              downloadProgress = progress;
+                            });
+                          }
+                        },
+                      );
+                    }
                     if (apkFile != null && mounted) {
                       // Trigger installation
                       final installResult = await _updateService.installAPK(apkFile);

@@ -167,25 +167,28 @@ class _MoreScreenState extends State<MoreScreen> {
                 isDownloading: isDownloading,
                 downloadProgress: downloadProgress,
                 onInstallNow: () async {
-                  routeSetState(() {
-                    isDownloading = true;
-                    downloadProgress = 0.0;
-                  });
-
                   final navigator = Navigator.of(routeContext);
                   final messenger = ScaffoldMessenger.of(context);
 
                   try {
-                    final apkFile = await _updateService.downloadAPK(
-                      update.version,
-                      onProgress: (progress) {
-                        if (mounted) {
-                          routeSetState(() {
-                            downloadProgress = progress;
-                          });
-                        }
-                      },
-                    );
+                    // Reuse already-downloaded APK for this version instead of re-downloading
+                    var apkFile = await _updateService.getDownloadedAPK(update.version);
+                    if (apkFile == null) {
+                      routeSetState(() {
+                        isDownloading = true;
+                        downloadProgress = 0.0;
+                      });
+                      apkFile = await _updateService.downloadAPK(
+                        update.version,
+                        onProgress: (progress) {
+                          if (mounted) {
+                            routeSetState(() {
+                              downloadProgress = progress;
+                            });
+                          }
+                        },
+                      );
+                    }
                     if (apkFile != null && mounted) {
                       final installResult = await _updateService.installAPK(apkFile);
                       if (!mounted) return;

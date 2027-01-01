@@ -235,12 +235,17 @@ class MainActivity : FlutterActivity() {
         }
 
         return try {
-            val chooser = Intent.createChooser(intent, "Install update")
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(chooser)
+            startActivity(intent)
             "installer_started"
         } catch (e: ActivityNotFoundException) {
-            "installer_not_found"
+            try {
+                val chooser = Intent.createChooser(intent, "Install update")
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(chooser)
+                "installer_started"
+            } catch (_: ActivityNotFoundException) {
+                "installer_not_found"
+            }
         }
     }
 

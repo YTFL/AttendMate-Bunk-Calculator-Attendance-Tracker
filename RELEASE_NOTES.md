@@ -17,3 +17,6 @@
   - Wrapped `Semester Dates` and `Included Subjects` header rows in `Import Shared Semester` to prevent horizontal overflow on narrower screens.
 - **Unreadable Import Parsing Error in Dark Mode**:
   - Fixed dark error message text on the tinted error banner in both Timetable Import and Attendance Import screens so parsing errors are clearly legible in dark and light modes.
+- **In-App Update Installer & Re-Download Bug**:
+  - Fixed `"Failed to launch installer"` on Android (the update APK was saved to `app_flutter/`, which `FileProvider` didn't expose; moved to `cacheDir` and launched the Package Installer directly).
+  - Tapping **Install Now** again after granting permission or retrying now reuses the already-downloaded APK for that version instead of re-downloading it from scratch.

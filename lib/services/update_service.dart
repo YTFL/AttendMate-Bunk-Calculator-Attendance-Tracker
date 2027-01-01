@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_update_model.dart';
 import '../utils/markdown_helper.dart';
@@ -280,13 +281,49 @@ class UpdateService {
     }
   }
 
-  /// Download APK file from GitHub releases
+  static const String _downloadedApkVersionKey = 'downloaded_apk_version';
+
+  Future<File> _getApkFile() async {
+    // Use cacheDir so it matches <cache-path> in android/app/src/main/res/xml/file_paths.xml
+    // (getApplicationDocumentsDirectory() points to app_flutter/, which FileProvider rejects).
+    final directory = await getTemporaryDirectory();
+    return File('${directory.path}/attendmate-update.apk');
+  }
+
+  /// Returns the previously downloaded APK file if it exists, is non-empty,
+  /// and matches [remoteVersion].
+  Future<File?> getDownloadedAPK(String remoteVersion) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedVersion = prefs.getString(_downloadedApkVersionKey);
+      if (savedVersion != remoteVersion) {
+        return null;
+      }
+
+      final file = await _getApkFile();
+      if (await file.exists() && await file.length() > 0) {
+        return file;
+      }
+      return null;
+    } catch (e) {
+      debugPrint('Error checking cached APK: $e');
+      return null;
+    }
+  }
+
+  /// Download APK file from GitHub releases (reuses cached APK for the same version).
   /// URL pattern: https://github.com/YTFL/AttendMate-Bunk-Calculator-Attendance-Tracker/releases/download/v{version}/AttendMate-v{version}.apk
   Future<File?> downloadAPK(
     String remoteVersion, {
     void Function(double progress)? onProgress,
   }) async {
     try {
+      final cachedFile = await getDownloadedAPK(remoteVersion);
+      if (cachedFile != null) {
+        onProgress?.call(1.0);
+        return cachedFile;
+      }
+
       final apkUrl =
           'https://github.com/YTFL/AttendMate-Bunk-Calculator-Attendance-Tracker/releases/download/v$remoteVersion/AttendMate-v$remoteVersion.apk';
 
@@ -309,10 +346,12 @@ class UpdateService {
           }
         }
 
-        final directory = await getApplicationDocumentsDirectory();
-        final apkPath = '${directory.path}/attendmate-update.apk';
-        final file = File(apkPath);
-        await file.writeAsBytes(bytes);
+        final file = await _getApkFile();
+        await file.writeAsBytes(bytes, flush: true);
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_downloadedApkVersionKey, remoteVersion);
+
         if (onProgress != null) {
           onProgress(1.0);
         }
@@ -328,14 +367,15 @@ class UpdateService {
   /// Delete the downloaded APK file
   Future<void> deleteDownloadedAPK() async {
     try {
-      final directory = await getApplicationDocumentsDirectory();
-      final apkPath = '${directory.path}/attendmate-update.apk';
-      final file = File(apkPath);
-      
+      final file = await _getApkFile();
+
       if (await file.exists()) {
         await file.delete();
-        debugPrint('Deleted downloaded APK: $apkPath');
+        debugPrint('Deleted downloaded APK: ${file.path}');
       }
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_downloadedApkVersionKey);
     } catch (e) {
       debugPrint('Error deleting downloaded APK: $e');
     }
