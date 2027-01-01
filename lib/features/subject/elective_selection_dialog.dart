@@ -1,4 +1,3 @@
-// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../../utils/responsive_scale.dart';
@@ -78,12 +77,13 @@ class _ElectiveSelectionDialogState extends State<ElectiveSelectionDialog> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     return AlertDialog(
+      insetPadding: EdgeInsets.symmetric(horizontal: rs.width(16), vertical: rs.height(24)),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(rs.scale(20)),
       ),
-      titlePadding: EdgeInsets.fromLTRB(rs.width(20), rs.height(20), rs.width(20), rs.height(10)),
-      contentPadding: EdgeInsets.symmetric(horizontal: rs.width(20)),
-      actionsPadding: EdgeInsets.fromLTRB(rs.width(16), rs.height(10), rs.width(16), rs.height(16)),
+      titlePadding: EdgeInsets.fromLTRB(rs.width(18), rs.height(18), rs.width(18), rs.height(10)),
+      contentPadding: EdgeInsets.symmetric(horizontal: rs.width(14)),
+      actionsPadding: EdgeInsets.fromLTRB(rs.width(14), rs.height(10), rs.width(14), rs.height(14)),
       title: Row(
         children: [
           Container(
@@ -95,7 +95,7 @@ class _ElectiveSelectionDialogState extends State<ElectiveSelectionDialog> {
             child: Icon(
               Icons.tune_rounded,
               color: colorScheme.primary,
-              size: rs.scale(24),
+              size: rs.scale(22),
             ),
           ),
           SizedBox(width: rs.width(12)),
@@ -183,39 +183,47 @@ class _ElectiveSelectionDialogState extends State<ElectiveSelectionDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Slot Header
+          // Slot Header (stacked so long schedule pills never squeeze slot name)
           Container(
-            padding: EdgeInsets.symmetric(horizontal: rs.width(14), vertical: rs.height(10)),
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(horizontal: rs.width(12), vertical: rs.height(10)),
             decoration: BoxDecoration(
               color: colorScheme.primary.withValues(alpha: 0.08),
               borderRadius: BorderRadius.vertical(top: Radius.circular(rs.scale(13))),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.category_outlined, size: rs.scale(16), color: colorScheme.primary),
-                SizedBox(width: rs.width(8)),
-                Expanded(
-                  child: Text(
-                    slot.name,
-                    style: TextStyle(
-                      fontSize: rs.font(13.5),
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.primary,
+                Row(
+                  children: [
+                    Icon(Icons.category_outlined, size: rs.scale(16), color: colorScheme.primary),
+                    SizedBox(width: rs.width(8)),
+                    Expanded(
+                      child: Text(
+                        slot.name,
+                        style: TextStyle(
+                          fontSize: rs.font(14),
+                          fontWeight: FontWeight.bold,
+                          color: colorScheme.primary,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-                if (scheduleSummary.isNotEmpty)
+                if (scheduleSummary.isNotEmpty) ...[
+                  SizedBox(height: rs.height(6)),
                   Container(
-                    padding: EdgeInsets.symmetric(horizontal: rs.width(8), vertical: rs.height(2)),
+                    padding: EdgeInsets.symmetric(horizontal: rs.width(8), vertical: rs.height(3)),
                     decoration: BoxDecoration(
                       color: colorScheme.surface,
                       borderRadius: BorderRadius.circular(rs.scale(6)),
                     ),
                     child: Text(
                       scheduleSummary,
-                      style: TextStyle(fontSize: rs.font(10.5), fontWeight: FontWeight.w500),
+                      style: TextStyle(fontSize: rs.font(11), fontWeight: FontWeight.w500),
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -223,148 +231,173 @@ class _ElectiveSelectionDialogState extends State<ElectiveSelectionDialog> {
           // Subjects Options
           Padding(
             padding: EdgeInsets.all(rs.scale(8)),
-            child: Column(
-              children: [
-                ...slot.subjects.map((subject) {
-                  final isSelected = selectedSubjectId == subject.id;
-                  return InkWell(
+            child: RadioGroup<String?>(
+              groupValue: selectedSubjectId,
+              onChanged: (val) {
+                setState(() {
+                  _selectedSubjectIds[slot.id] = val;
+                });
+              },
+              child: Column(
+                children: [
+                  ...slot.subjects.map((subject) {
+                    final isSelected = selectedSubjectId == subject.id;
+                    final hasMeta = (subject.acronym != null && subject.acronym!.trim().isNotEmpty) ||
+                        subject.room != null ||
+                        subject.block != null;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(rs.scale(10)),
+                      onTap: () {
+                        setState(() {
+                          _selectedSubjectIds[slot.id] = subject.id;
+                        });
+                      },
+                      child: Container(
+                        margin: EdgeInsets.symmetric(vertical: rs.height(3)),
+                        padding: EdgeInsets.symmetric(horizontal: rs.width(8), vertical: rs.height(8)),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? colorScheme.primary.withValues(alpha: 0.12)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(rs.scale(10)),
+                          border: Border.all(
+                            color: isSelected
+                                ? colorScheme.primary
+                                : colorScheme.outlineVariant.withValues(alpha: 0.3),
+                            width: isSelected ? 1.4 : 1.0,
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Radio<String?>(
+                              value: subject.id,
+                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            SizedBox(width: rs.width(4)),
+                            Container(
+                              width: rs.scale(10),
+                              height: rs.scale(10),
+                              decoration: BoxDecoration(
+                                color: subject.color,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            SizedBox(width: rs.width(10)),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    subject.name,
+                                    style: TextStyle(
+                                      fontSize: rs.font(13.5),
+                                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                    ),
+                                  ),
+                                  if (hasMeta) ...[
+                                    SizedBox(height: rs.height(4)),
+                                    Wrap(
+                                      spacing: rs.width(6),
+                                      runSpacing: rs.height(4),
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        if (subject.acronym != null && subject.acronym!.trim().isNotEmpty)
+                                          Container(
+                                            padding: EdgeInsets.symmetric(
+                                              horizontal: rs.width(6),
+                                              vertical: rs.height(2),
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: subject.color.withValues(alpha: 0.15),
+                                              borderRadius: BorderRadius.circular(rs.scale(4)),
+                                            ),
+                                            child: Text(
+                                              subject.acronym!.trim(),
+                                              style: TextStyle(
+                                                fontSize: rs.font(10.5),
+                                                fontWeight: FontWeight.bold,
+                                                color: subject.color,
+                                              ),
+                                            ),
+                                          ),
+                                        if (subject.room != null || subject.block != null)
+                                          Text(
+                                            [
+                                              if (subject.block != null) 'Block ${subject.block}',
+                                              if (subject.room != null) 'Room ${subject.room}',
+                                            ].join(' • '),
+                                            style: TextStyle(
+                                              fontSize: rs.font(11),
+                                              color: theme.textTheme.bodySmall?.color,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+
+                  // Optional "None / Skip" tile
+                  InkWell(
                     borderRadius: BorderRadius.circular(rs.scale(10)),
                     onTap: () {
                       setState(() {
-                        _selectedSubjectIds[slot.id] = subject.id;
+                        _selectedSubjectIds[slot.id] = null;
                       });
                     },
                     child: Container(
                       margin: EdgeInsets.symmetric(vertical: rs.height(3)),
-                      padding: EdgeInsets.symmetric(horizontal: rs.width(10), vertical: rs.height(8)),
+                      padding: EdgeInsets.symmetric(horizontal: rs.width(8), vertical: rs.height(8)),
                       decoration: BoxDecoration(
-                        color: isSelected
-                            ? colorScheme.primary.withValues(alpha: 0.12)
+                        color: selectedSubjectId == null
+                            ? colorScheme.outline.withValues(alpha: 0.1)
                             : Colors.transparent,
                         borderRadius: BorderRadius.circular(rs.scale(10)),
                         border: Border.all(
-                          color: isSelected
-                              ? colorScheme.primary
-                              : colorScheme.outlineVariant.withValues(alpha: 0.3),
-                          width: isSelected ? 1.4 : 1.0,
+                          color: selectedSubjectId == null
+                              ? colorScheme.outline.withValues(alpha: 0.5)
+                              : colorScheme.outlineVariant.withValues(alpha: 0.25),
+                          width: selectedSubjectId == null ? 1.2 : 1.0,
                         ),
                       ),
                       child: Row(
                         children: [
-                          Radio<String?>(
-                            value: subject.id,
-                            groupValue: selectedSubjectId,
-                            onChanged: (val) {
-                              setState(() {
-                                _selectedSubjectIds[slot.id] = val;
-                              });
-                            },
+                          const Radio<String?>(
+                            value: null,
                             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             visualDensity: VisualDensity.compact,
                           ),
-                          SizedBox(width: rs.width(6)),
-                          Container(
-                            width: rs.scale(12),
-                            height: rs.scale(12),
-                            decoration: BoxDecoration(
-                              color: subject.color,
-                              shape: BoxShape.circle,
-                            ),
+                          SizedBox(width: rs.width(4)),
+                          Icon(
+                            Icons.block_rounded,
+                            size: rs.scale(14),
+                            color: theme.textTheme.bodySmall?.color,
                           ),
                           SizedBox(width: rs.width(8)),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  subject.name,
-                                  style: TextStyle(
-                                    fontSize: rs.font(13),
-                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                  ),
-                                ),
-                                if (subject.room != null || subject.block != null)
-                                  Text(
-                                    [
-                                      if (subject.block != null) 'Block ${subject.block}',
-                                      if (subject.room != null) 'Room ${subject.room}',
-                                    ].join(' • '),
-                                    style: TextStyle(
-                                      fontSize: rs.font(11),
-                                      color: theme.textTheme.bodySmall?.color,
-                                    ),
-                                  ),
-                              ],
+                            child: Text(
+                              'Skip / Not enrolled in this elective',
+                              style: TextStyle(
+                                fontSize: rs.font(12.5),
+                                color: theme.textTheme.bodySmall?.color,
+                                fontStyle: FontStyle.italic,
+                              ),
                             ),
                           ),
-                          if (subject.acronym != null)
-                            Container(
-                              padding: EdgeInsets.symmetric(horizontal: rs.width(6), vertical: rs.height(2)),
-                              decoration: BoxDecoration(
-                                color: subject.color.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(rs.scale(4)),
-                              ),
-                              child: Text(
-                                subject.acronym!,
-                                style: TextStyle(
-                                  fontSize: rs.font(10),
-                                  fontWeight: FontWeight.bold,
-                                  color: subject.color,
-                                ),
-                              ),
-                            ),
                         ],
                       ),
                     ),
-                  );
-                }),
-
-                // Optional "None / Skip" tile
-                InkWell(
-                  borderRadius: BorderRadius.circular(rs.scale(10)),
-                  onTap: () {
-                    setState(() {
-                      _selectedSubjectIds[slot.id] = null;
-                    });
-                  },
-                  child: Container(
-                    margin: EdgeInsets.symmetric(vertical: rs.height(3)),
-                    padding: EdgeInsets.symmetric(horizontal: rs.width(10), vertical: rs.height(8)),
-                    decoration: BoxDecoration(
-                      color: selectedSubjectId == null
-                          ? colorScheme.outline.withValues(alpha: 0.1)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(rs.scale(10)),
-                    ),
-                    child: Row(
-                      children: [
-                        Radio<String?>(
-                          value: null,
-                          groupValue: selectedSubjectId,
-                          onChanged: (val) {
-                            setState(() {
-                              _selectedSubjectIds[slot.id] = null;
-                            });
-                          },
-                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        SizedBox(width: rs.width(6)),
-                        Icon(Icons.block_rounded, size: rs.scale(14), color: theme.textTheme.bodySmall?.color),
-                        SizedBox(width: rs.width(8)),
-                        Text(
-                          'Skip / Not enrolled in this elective',
-                          style: TextStyle(
-                            fontSize: rs.font(12),
-                            color: theme.textTheme.bodySmall?.color,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

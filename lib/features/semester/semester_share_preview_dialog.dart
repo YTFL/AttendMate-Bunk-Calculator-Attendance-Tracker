@@ -116,12 +116,13 @@ class _SemesterSharePreviewDialogState extends State<SemesterSharePreviewDialog>
     final allPreviewSubjects = [...regularSubjects, ..._selectedElectiveSubjects];
 
     return AlertDialog(
+      insetPadding: EdgeInsets.symmetric(horizontal: rs.width(16), vertical: rs.height(24)),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(rs.scale(20)),
       ),
-      titlePadding: EdgeInsets.fromLTRB(rs.width(20), rs.height(20), rs.width(20), rs.height(10)),
-      contentPadding: EdgeInsets.symmetric(horizontal: rs.width(20)),
-      actionsPadding: EdgeInsets.fromLTRB(rs.width(16), rs.height(10), rs.width(16), rs.height(16)),
+      titlePadding: EdgeInsets.fromLTRB(rs.width(18), rs.height(18), rs.width(18), rs.height(10)),
+      contentPadding: EdgeInsets.symmetric(horizontal: rs.width(16)),
+      actionsPadding: EdgeInsets.fromLTRB(rs.width(14), rs.height(10), rs.width(14), rs.height(14)),
       title: Row(
         children: [
           Container(
@@ -184,8 +185,11 @@ class _SemesterSharePreviewDialogState extends State<SemesterSharePreviewDialog>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: rs.width(8),
+                      runSpacing: rs.height(4),
                       children: [
                         Text(
                           'Semester Dates',
@@ -270,8 +274,11 @@ class _SemesterSharePreviewDialogState extends State<SemesterSharePreviewDialog>
             ],
 
             // Subjects List Header
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: rs.width(8),
+              runSpacing: rs.height(2),
               children: [
                 Text(
                   'INCLUDED SUBJECTS (${allPreviewSubjects.length})',

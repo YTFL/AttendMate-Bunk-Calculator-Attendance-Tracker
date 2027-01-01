@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.1] - 2027-01-01
+
+### Fixed
+- **Elective Selection & Import Dialog UI**:
+  - Widened `ElectiveSelectionDialog` and `SemesterSharePreviewDialog` (`insetPadding: 16dp`) so long course names and slot headers have comfortable horizontal room on mobile screens.
+  - Fixed elective slot headers crushing short group names vertically (e.g. `PE - 5` wrapping one letter per line) next to long schedule pills by stacking the schedule badge cleanly underneath.
+  - Moved elective course acronym badges and room/block metadata into a clean `Wrap` below the course title so titles no longer squeeze into 4–5 narrow lines.
+  - Fixed the `"Skip / Not enrolled in this elective"` option text overflowing and clipping off the right edge of the dialog.
+  - Replaced deprecated `Radio` `groupValue`/`onChanged` props in `ElectiveSelectionDialog` with `RadioGroup` and added a subtle selected border to the skip row for visual consistency.
+  - Wrapped header rows in `SemesterSharePreviewDialog` (`Semester Dates` and `Included Subjects`) with `Wrap` to prevent horizontal overflow on narrower screens.
+
+---
+
 ## [2.4.0] - 2026-12-29
 
 > [!IMPORTANT]
