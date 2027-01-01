@@ -1291,28 +1291,84 @@ class _MoreScreenState extends State<MoreScreen> {
                 isDownloading: isDownloading,
                 downloadProgress: downloadProgress,
                 onInstallNow: () async {
-                  routeSetState(() {
-                    isDownloading = true;
-                    downloadProgress = 0.0;
-                  });
+                  if (!mounted) return;
+                  final navigator = Navigator.of(routeContext);
+                  final messenger = ScaffoldMessenger.of(routeContext);
 
-                  const totalSteps = 30;
-                  for (var i = 1; i <= totalSteps; i++) {
-                    await Future.delayed(const Duration(milliseconds: 100));
+                  try {
+                    var apkFile = await _updateService.getDownloadedAPK(update.version);
+                    if (apkFile == null) {
+                      routeSetState(() {
+                        isDownloading = true;
+                        downloadProgress = 0.0;
+                      });
+                      apkFile = await _updateService.downloadAPK(
+                        update.version,
+                        onProgress: (progress) {
+                          if (routeContext.mounted) {
+                            routeSetState(() {
+                              downloadProgress = progress;
+                            });
+                          }
+                        },
+                      );
+                    }
+
                     if (!routeContext.mounted) return;
-                    routeSetState(() {
-                      downloadProgress = i / totalSteps;
-                    });
+                    if (apkFile != null) {
+                      final installResult = await _updateService.installAPK(apkFile);
+                      if (!routeContext.mounted) return;
+                      switch (installResult) {
+                        case InstallResult.installerStarted:
+                          navigator.pop();
+                          messenger.showReplacingSnackBar(
+                            const SnackBar(
+                              content: Text('Installer opened. Complete the update to continue.'),
+                            ),
+                          );
+                          break;
+                        case InstallResult.permissionRequired:
+                          messenger.showReplacingSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Allow installs from this source, then tap Install Now again.',
+                              ),
+                            ),
+                          );
+                          break;
+                        case InstallResult.installerUnavailable:
+                          messenger.showReplacingSnackBar(
+                            const SnackBar(
+                              content: Text('No installer found to open the APK on this device.'),
+                            ),
+                          );
+                          break;
+                        case InstallResult.failed:
+                          messenger.showReplacingSnackBar(
+                            const SnackBar(
+                              content: Text('Failed to launch installer. APK saved for retry.'),
+                            ),
+                          );
+                          break;
+                      }
+                    } else {
+                      messenger.showReplacingSnackBar(
+                        const SnackBar(content: Text('Failed to download update')),
+                      );
+                    }
+                  } catch (e) {
+                    if (routeContext.mounted) {
+                      messenger.showReplacingSnackBar(
+                        SnackBar(content: Text('Error: $e')),
+                      );
+                    }
+                  } finally {
+                    if (routeContext.mounted) {
+                      routeSetState(() {
+                        isDownloading = false;
+                      });
+                    }
                   }
-
-                  if (!routeContext.mounted) return;
-
-                  ScaffoldMessenger.of(routeContext).showReplacingSnackBar(
-                    const SnackBar(
-                      content: Text('Simulated download complete! (Installation skipped in debug mode)'),
-                    ),
-                  );
-                  Navigator.of(routeContext).pop();
                 },
                 onRemindLater: () {
                   Navigator.of(routeContext).pop();
