@@ -8,9 +8,9 @@
 
 ---
 
-> **Important Note for v2.4.0 Users:**  
-> `v2.4.0` introduced a bug that prevents the in-app updater from launching the APK installer for this or future updates. Please download and install `v2.4.1` manually from the GitHub Releases page once — in-app updates will work normally again after upgrading:  
-> [Download AttendMate v2.4.1 from GitHub Releases](https://github.com/YTFL/AttendMate-Bunk-Calculator-Attendance-Tracker/releases/tag/v2.4.1)
+**Important Note for v2.4.0 Users:**  
+`v2.4.0` introduced a bug that prevents the in-app updater from launching the APK installer for this or future updates. Please download and install `v2.4.1` manually from the GitHub Releases page once — in-app updates will work normally again after upgrading:  
+[Download AttendMate v2.4.1 from GitHub Releases](https://github.com/YTFL/AttendMate-Bunk-Calculator-Attendance-Tracker/releases/tag/v2.4.1)
 
 ---
 
