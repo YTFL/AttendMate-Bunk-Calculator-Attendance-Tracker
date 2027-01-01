@@ -15,3 +15,5 @@
   - Moved course acronym badges and room/block metadata below the course title so long elective names don't squeeze into 4–5 narrow lines.
   - Fixed `"Skip / Not enrolled in this elective"` text overflowing and clipping off the right edge of the dialog.
   - Wrapped `Semester Dates` and `Included Subjects` header rows in `Import Shared Semester` to prevent horizontal overflow on narrower screens.
+- **Unreadable Import Parsing Error in Dark Mode**:
+  - Fixed dark error message text on the tinted error banner in both Timetable Import and Attendance Import screens so parsing errors are clearly legible in dark and light modes.

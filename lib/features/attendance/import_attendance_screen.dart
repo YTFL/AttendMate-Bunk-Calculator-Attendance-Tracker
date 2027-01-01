@@ -590,7 +590,7 @@ class _ImportAttendanceScreenState extends State<ImportAttendanceScreen> {
                   _errorMessage!,
                   style: TextStyle(
                     fontSize: rs.font(12),
-                    color: theme.colorScheme.onErrorContainer,
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.9),
                   ),
                 ),
               ],
