@@ -96,10 +96,7 @@ class MarkdownHelper {
       blockquotePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       blockquoteDecoration: BoxDecoration(
         color: isDark ? const Color(0xFF161B22) : Colors.grey.shade100,
-        borderRadius: const BorderRadius.only(
-          topRight: Radius.circular(8),
-          bottomRight: Radius.circular(8),
-        ),
+        // Note: BoxDecoration throws when borderRadius is paired with a non-uniform Border.
         border: Border(
           left: BorderSide(
             color: isDark ? const Color(0xFF64B5F6) : theme.colorScheme.primary,

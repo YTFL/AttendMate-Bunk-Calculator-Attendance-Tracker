@@ -21,7 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fixed `onErrorContainer` dark text rendering on `error.withValues(alpha: 0.1)` backgrounds in `ImportTimetableScreen` and `ImportAttendanceScreen` by switching to `theme.colorScheme.onSurface.withValues(alpha: 0.9)`.
 - **In-App Update Installer Failure & Redundant Re-Download**:
   - Fixed `"Failed to launch installer"` on Android caused by saving `attendmate-update.apk` in `getApplicationDocumentsDirectory()` (`app_flutter/`), which is outside `FileProvider`'s configured roots in `file_paths.xml`; moved the update APK to `getTemporaryDirectory()` (`cacheDir`, covered by `<cache-path>`) and launched the system Package Installer intent directly.
-  - Added version-matched APK caching (`downloaded_apk_version` in `SharedPreferences` + `UpdateService.getDownloadedAPK`) so tapping **Install Now** again reuses the already-downloaded APK instead of re-downloading from GitHub.
+  - Tapping **Install Now** again after granting permission or retrying now reuses the already-downloaded APK for that version instead of re-downloading from GitHub.
+- **Broken Markdown Blockquotes in What's New & Update Dialog**:
+  - Removed `borderRadius` from the non-uniform `Border` in `MarkdownHelper.buildStyleSheet()` `blockquoteDecoration`, which triggered a Flutter `BoxDecoration` error and rendered blockquotes as blank boxes.
 
 ---
 
